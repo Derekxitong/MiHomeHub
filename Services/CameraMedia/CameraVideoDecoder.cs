@@ -377,6 +377,7 @@ public sealed class CameraVideoDecoder : IDisposable
         var addressChecked = false;
         var cloudTried = false;
         var relayTried = false;
+        var rebuilt = false;
 
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
@@ -415,6 +416,18 @@ public sealed class CameraVideoDecoder : IDisposable
                 }
                 // 地址没变：这个地址上确实没设备，剩下的重试只会重复同一个超时，留给换云端那一次
                 if (maxAttempts > attempt + 1) maxAttempts = attempt + 1;
+            }
+
+            // 画面源里这一路要是还留着上一次失败的会话，每次新请求都会被挂回同一条坏连接：
+            // 同一个地址、同一档，第一次失败之后再点永远失败，换一份新画面源立刻就好。
+            // 先按原通道把这一路删掉重加一次，清掉坏会话再试，不占重试次数。
+            if (!rebuilt && attempt == 1 && last.Kind == CameraStreamFailureKind.Transient
+                && CameraGo2Rtc.RebuildStream(StreamName))
+            {
+                rebuilt = true;
+                Thread.Sleep(300);
+                attempt--;
+                continue;
             }
 
             // 局域网这一路连不上：摄像机对握手一声不吭（「手机能看、电脑连不上」多半是这类），

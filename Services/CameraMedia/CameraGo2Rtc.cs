@@ -565,7 +565,7 @@ public static class CameraGo2Rtc
 
         string exe;
         try { exe = EnsureBinary(); }
-        catch (Exception ex) { return (false, "", $"释放内置画面源失败：{ex.GetBaseException().Message}"); }
+        catch (Exception ex) { return (false, "", BinaryErrorText(ex)); }
 
         var name = StreamName(device.Did, secondLens);
 
@@ -626,7 +626,7 @@ public static class CameraGo2Rtc
                 }
                 catch (Exception ex)
                 {
-                    return (false, "", $"启动内置画面源失败：{ex.GetBaseException().Message}");
+                    return (false, "", BinaryErrorText(ex, "启动内置画面源失败"));
                 }
             }
         }
@@ -691,6 +691,24 @@ public static class CameraGo2Rtc
             {
                 // 摘不掉也让后面的 EnsureAsync 去补，最坏是重新走一次重启
             }
+        }
+    }
+
+    /// <summary>
+    /// 按当前通道把这一路删掉重加一次：把画面源里可能残留的失败会话清干净。
+    /// 同一路第一次打不开、再点却怎么都打不开时用它——坏会话留在画面源里，
+    /// 每次新请求都会被挂回它；换一份新画面源立刻就好，这里做的是同一件事。
+    /// 返回是否重建成功（不在配置里 / 画面源没起来时返回 false，调用方照旧走云端回退）。
+    /// </summary>
+    public static bool RebuildStream(string streamName)
+    {
+        if (string.IsNullOrEmpty(streamName)) return false;
+        lock (Gate)
+        {
+            if (_baseUrl.Length == 0 || _uid.Length == 0) return false;
+            if (!Streams.TryGetValue(streamName, out var entry)) return false;
+            var src = StreamUrl(entry, _uid, forceCloud: IsCloudFallbackLocked(streamName));
+            return ReplaceStreamLocked(entry, src);
         }
     }
 
@@ -771,6 +789,33 @@ public static class CameraGo2Rtc
         EnsureExecutable(exe);
         File.WriteAllText(stamp, VersionStamp);
         return exe;
+    }
+
+    /// <summary>
+    /// 画面源文件的失败原因换成人话：被另一个进程攥着最常见（上一次没退干净、或另一个本程序实例在用），
+    /// 系统那句英文「because it is being used by another process」直接摆给用户看不懂。
+    /// </summary>
+    private static string BinaryErrorText(Exception ex, string action = "释放内置画面源失败")
+    {
+        var inner = ex.GetBaseException();
+        var msg = inner.Message ?? "";
+
+        if (msg.Contains("being used by another process", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("另一个程序", StringComparison.Ordinal)
+            || msg.Contains("正在使用此文件", StringComparison.Ordinal)
+            || msg.Contains("另一个进程", StringComparison.Ordinal))
+        {
+            return "内置画面源的文件被另一个进程占着（多半是上一次没退干净，或者另一个本程序实例正在用）。先关掉那个进程，再点重试。";
+        }
+
+        if (inner is UnauthorizedAccessException
+            || msg.Contains("Access is denied", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("拒绝访问", StringComparison.Ordinal))
+        {
+            return "系统不给写画面源文件：多半是被安全软件拦着，放行后点重试。";
+        }
+
+        return $"{action}：{msg}";
     }
 
     /// <summary>macOS 从资源里写出来的文件默认没有执行位，必须先补上，否则 Process.Start 直接 EACCES。</summary>

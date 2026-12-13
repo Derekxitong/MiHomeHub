@@ -30,6 +30,8 @@ public partial class CameraWallWindow : Window
     public CameraWallWindow()
     {
         InitializeComponent();
+        // 顶栏之外，任意一格画面和空白处按住也能拖窗（格里的按钮自己处理，不抢）
+        WindowDragSurface.Attach(this);
         // mac 上系统红绿灯被 NoChrome 一起藏了，这里亮出自绘那一组并藏掉右上角三键
         MacWindowCaption.Apply(MacLights, WinCaptionGroup, WinCaptionDivider);
         PropertyChanged += (_, e) =>
@@ -76,6 +78,8 @@ public partial class CameraWallWindow : Window
     private void UpdateMaxGlyph()
     {
         var maximized = WindowState == WindowState.Maximized;
+        // 最大化铺满工作区时最外圈那 1px 自绘描边要收掉，否则屏幕边上会多一条线
+        if (WinFrame is not null) WinFrame.IsVisible = !maximized;
         if (MaxGlyph is not null)
         {
             MaxGlyph.Data = Avalonia.Media.Geometry.Parse(maximized ? RestoreData : MaxData);
@@ -110,13 +114,7 @@ public partial class CameraWallWindow : Window
         return false;
     }
 
-    /// <summary>顶栏空白处按下就能拽着窗口走（按钮自己会吃掉点击，不会误拖）。</summary>
-    private void OnTitleBarPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        BeginMoveDrag(e);
-    }
-
+    /// <summary>顶栏双击铺满 / 还原；按住拖动由整窗的 WindowDragSurface 负责。</summary>
     private void OnTitleBarDoubleTapped(object? sender, TappedEventArgs e) => ToggleMaximize();
 
     private void ToggleMaximize()

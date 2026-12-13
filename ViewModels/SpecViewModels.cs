@@ -306,9 +306,10 @@ public sealed partial class SpecPropVm : ObservableObject
         // 规格单位写 V、固件却按 mV 上报（227691）：折回市电范围再排版
         if (Def.Name is "voltage" or "electric-voltage")
             value = CardMetricsCatalog.NormalizeVoltage(value);
-        // 路由器实时网速：过 1 兆折算成 MB/s，口径与卡片一致
+        // 路由器实时网速：过 1 兆折算成 MB/s，口径与卡片一致；倍率设置中心改过就乘上
         if (Def.Name is "download-speed" or "upload-speed")
-            return CardMetricsCatalog.FormatSpeed(value);
+            return CardMetricsCatalog.FormatSpeed(value *
+                EnergyScaleStore.RatioOf(ScaleKind.Network, Device.TargetDid));
         return Format(value) + Def.Unit;
     }
 
@@ -389,7 +390,7 @@ public sealed partial class MetricTileVm : ObservableObject
     [ObservableProperty] private bool _isShown;
 }
 
-/// <summary>规格里无入参的动作；执行前需二次确认，避免误触（扫地机回充、净化器复位等）。</summary>
+/// <summary>规格里无入参的动作；点一次直接下发，不再走二次确认。</summary>
 public sealed partial class SpecActionVm : ObservableObject
 {
     public required MijiaDevice Device { get; init; }
@@ -399,15 +400,7 @@ public sealed partial class SpecActionVm : ObservableObject
     public string? TitleOverride { get; init; }
 
     [ObservableProperty] private bool _isBusy;
-    [ObservableProperty] private bool _isConfirming;
 
+    /// <summary>顶部动作格里的按钮文案，就是动作名。</summary>
     public string Title => TitleOverride ?? Def.Desc;
-
-    partial void OnIsConfirmingChanged(bool value)
-    {
-        OnPropertyChanged(nameof(TileText));
-    }
-
-    /// <summary>顶部动作格里的按钮文案：平常就是动作名，进确认态时整格改成「确认执行」。</summary>
-    public string TileText => IsConfirming ? "确认执行" : Title;
 }

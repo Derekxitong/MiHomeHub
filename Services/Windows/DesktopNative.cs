@@ -70,6 +70,13 @@ internal static class DesktopNative
     public const int DWMWA_EXCLUDED_FROM_PEEK = 12;
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     public const int DWMWA_BORDER_COLOR = 34;
+    /// <summary>
+    /// DWMWA_COLOR_DEFAULT（0xFFFFFFFF）：让 DWM 画**系统默认**描边 —— 深色主题下就是那圈用壁纸去饱和
+    /// 调出来的 1px 灰边，壁纸越鲜艳越脏。两个特殊值只差 1，语义完全相反，别写混。
+    /// </summary>
+    public const int DWMWA_COLOR_DEFAULT = unchecked((int)0xFFFFFFFF);
+    /// <summary>DWMWA_COLOR_NONE（0xFFFFFFFE）：**不要**系统描边，窗口边缘保持干净。</summary>
+    public const int DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
     public const int DWMNCRP_DISABLED = 1;
     public const int DWMNCRP_ENABLED = 2;
     public const int DWMWCP_DONOTROUND = 1;
@@ -440,6 +447,26 @@ internal static class DesktopNative
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool AdjustWindowRectEx(ref RECT lpRect, uint dwStyle,
         [MarshalAs(UnmanagedType.Bool)] bool bMenu, uint dwExStyle);
+
+    // ---- 前台窗口变化（桌面壳被激活） ----
+
+    public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+    public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+    public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
+
+    public delegate void WinEventProc(nint hWinEventHook, uint eventType, nint hwnd,
+        int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
+
+    [DllImport("user32.dll")]
+    public static extern nint SetWinEventHook(uint eventMin, uint eventMax, nint hmodWinEventProc,
+        WinEventProc lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool UnhookWinEvent(nint hWinEventHook);
+
+    [DllImport("user32.dll")]
+    public static extern nint GetForegroundWindow();
 
     // ---- 区域（圆角裁切） ----
     [DllImport("gdi32.dll")]

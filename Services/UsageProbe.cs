@@ -206,7 +206,13 @@ internal static class UsageProbe
         if (!File.Exists(path)) return null;
         try
         {
-            var arr = JsonNode.Parse(File.ReadAllText(path)) as JsonArray;
+            // 缓存有两种形态：早期是设备数组，现在是 { Version, Devices: [...] }
+            var arr = JsonNode.Parse(File.ReadAllText(path)) switch
+            {
+                JsonArray a => a,
+                JsonObject o when o["Devices"] is JsonArray inner => inner,
+                _ => null
+            };
             if (arr is null) return null;
             var heater = arr.OfType<JsonObject>()
                 .FirstOrDefault(o => string.Equals(o["model"]?.GetValue<string>(), "zimi.waterheater.h01", StringComparison.OrdinalIgnoreCase));

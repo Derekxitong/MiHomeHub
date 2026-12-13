@@ -742,12 +742,15 @@ public class MijiaClient : IDisposable
         foreach (var d in devices)
             if (!string.IsNullOrEmpty(d.Did)) byDid[d.Did] = d;
 
+        // 云端房间表明确给了这台设备自己的房间（含灯组）：以它为准，米家 App 也是这么显示的。
+        var hasOwnRoom = new HashSet<string>(StringComparer.Ordinal);
         foreach (var d in devices)
         {
             string? name = null;
             if (full.TryGetValue(d.Did, out var exact))
             {
                 name = exact;
+                hasOwnRoom.Add(d.Did);
             }
             else if (SplitBaseDid(d.Did) is { } baseDid &&
                      (full.TryGetValue(baseDid, out var parentRoom) ||
@@ -764,11 +767,13 @@ public class MijiaClient : IDisposable
             if (name != null) d.RoomName = name;
         }
 
-        // 灯组/设备组是虚拟设备：组自己的 roomlist 条目可能与成员灯不在同一房间
-        // （米家里挪过灯、组条目没跟着更新），此时以成员的实际房间为准，
-        // 否则整组灯会被藏到错误房间，真正的房间里一盏都看不到。
+        // 灯组/设备组是虚拟设备：房间表里没有它自己的条目时（有的组根本不在 roomlist 里），
+        // 按组内成员的实际房间兜底，否则整组灯会躲进「未分配房间」。
+        // 有自己条目的组不再用成员投票覆盖：米家允许组和成员分属不同房间，
+        // 组条目才是用户在米家里看到的那间房。
         foreach (var group in devices.Where(x => x.IsGroup && x.GroupMembers.Count > 0))
         {
+            if (hasOwnRoom.Contains(group.Did)) continue;
             var memberRooms = new List<string>();
             foreach (var memberDid in group.GroupMembers)
             {
@@ -1697,23 +1702,72 @@ public class MijiaClient : IDisposable
     public Task SetCurtainAsync(string did, bool open, CurtainControlSchema? schema = null) =>
         SetCurtainMotorAsync(did, open ? CurtainOpen : CurtainClose, schema);
 
-    /// <summary>读窗帘当前开合度 0–100（位置属性的 siid/piid 按规格解析；没有位置属性时返回 null）。</summary>
-    public async Task<int?> GetCurtainPositionAsync(string did, CurtainControlSchema? schema = null)
+    /// <summary>下发单个分控电机（左帘 / 右帘 / 前帘 / 后帘…）：siid/piid 与开合值取该通道自己的。</summary>
+    public async Task SetCurtainMotorAsync(string did, int motor, CurtainChannel channel)
     {
-        if (schema is { HasPosition: false }) return null;
-        var siid = schema is { HasPosition: true } ? schema.PositionSiid : 2;
-        var piid = schema is { HasPosition: true } ? schema.PositionPiid : 3;
-        if (siid <= 0 || piid <= 0) return null;
+        if (motor is < 0 or > 2) throw new ArgumentOutOfRangeException(nameof(motor), motor, "窗帘电机指令仅支持 0/1/2");
+        if (channel.MotorSiid <= 0 || channel.MotorPiid <= 0)
+            throw new NotSupportedException($"未解析到{channel.Label}的电机指令");
+        var value = motor switch
+        {
+            CurtainPause => channel.PauseValue,
+            CurtainOpen => channel.OpenValue,
+            CurtainClose => channel.CloseValue,
+            _ => 0,
+        };
+        await SetPropAsync(did, channel.MotorSiid, channel.MotorPiid, value);
+    }
+
+    /// <summary>读某个分控的当前开合度 0–100；该通道没有位置能力时返回 null。</summary>
+    public async Task<int?> GetCurtainPositionAsync(string did, CurtainChannel channel)
+    {
+        if (!channel.HasPosition || channel.PositionSiid <= 0 || channel.PositionPiid <= 0) return null;
         try
         {
-            var m = await GetPropsAsync(did, (siid, piid));
-            if (!m.TryGetValue(siid * 1000 + piid, out var v) || v == null) return null;
+            var m = await GetPropsAsync(did, (channel.PositionSiid, channel.PositionPiid));
+            if (!m.TryGetValue(channel.PositionSiid * 1000 + channel.PositionPiid, out var v) || v == null) return null;
             return Math.Clamp(ToInt(v, 0), 0, 100);
         }
         catch
         {
             return null;
         }
+    }
+
+    /// <summary>把某个分控开到指定开合度：写该通道自己的 target-position。</summary>
+    public async Task SetCurtainPositionAsync(string did, int position, CurtainChannel channel)
+    {
+        if (!channel.HasTarget || channel.TargetSiid <= 0 || channel.TargetPiid <= 0)
+            throw new NotSupportedException($"该窗帘的{channel.Label}不支持指定开合度");
+
+        var min = (int)Math.Round(channel.TargetMin);
+        var max = (int)Math.Round(channel.TargetMax);
+        if (max < min) (min, max) = (0, 100);
+        await SetPropAsync(did, channel.TargetSiid, channel.TargetPiid, Math.Clamp(position, min, max));
+    }
+
+    /// <summary>读窗帘当前开合度 0–100（位置属性的 siid/piid 按规格解析；没有位置属性时返回 null）。</summary>
+    public async Task<int?> GetCurtainPositionAsync(string did, CurtainControlSchema? schema = null)
+    {
+        if (schema is { HasPosition: false }) return null;
+        var refs = schema?.PositionRefs.ToList();
+        if (refs is not { Count: > 0 })
+            refs = new List<CurtainPositionRef> { new() { Siid = 2, Piid = 3 } };
+        var values = new List<int>();
+        foreach (var key in refs.Where(r => r.Siid > 0 && r.Piid > 0))
+        {
+            try
+            {
+                var m = await GetPropsAsync(did, (key.Siid, key.Piid));
+                if (m.TryGetValue(key.Siid * 1000 + key.Piid, out var v) && v != null)
+                    values.Add(Math.Clamp(ToInt(v, 0), 0, 100));
+            }
+            catch
+            {
+                // 某一路读不回来就按其余几路算，不因为一扇窗没上报就整台没读数
+            }
+        }
+        return values.Count > 0 ? (int)Math.Round(values.Average()) : null;
     }
 
     /// <summary>
@@ -1731,6 +1785,17 @@ public class MijiaClient : IDisposable
         if (max < min) (min, max) = (0, 100);
         var value = Math.Clamp(position, min, max);
         await SetPropAsync(did, schema.TargetSiid, schema.TargetPiid, value);
+
+        // 一机多扇窗（易慧家系统窗的 a / b 两路）：整窗开度要每扇一起写，
+        // 只写第一路会变成一扇动、一扇不动
+        foreach (var extra in schema.ExtraTargets)
+        {
+            if (extra.Siid <= 0 || extra.Piid <= 0) continue;
+            var emin = (int)Math.Round(extra.Min);
+            var emax = (int)Math.Round(extra.Max);
+            if (emax < emin) (emin, emax) = (0, 100);
+            await SetPropAsync(did, extra.Siid, extra.Piid, Math.Clamp(position, emin, emax));
+        }
     }
 
     /// <summary>读灯开关状态</summary>

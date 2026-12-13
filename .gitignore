@@ -103,3 +103,12 @@ output/macos-build-next/
 build/macos/notes-*.txt
 build/macos/release-notes-macos.md
 build/macos/publish-test-build.sh
+
+# 测试 / 调试临时产物（截帧序列、探针与校验输出、临时目录，绝不入库）
+.tmp_frames/
+.tmp*/
+tmp/
+temp/
+*-out.txt
+*-check-*.txt
+room-verify*.txt

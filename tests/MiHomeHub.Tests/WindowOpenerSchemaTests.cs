@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Feiyu
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Linq;
 using System.Text.Json;
 using MiHomeHub.Models;
 using MiHomeHub.Services;
@@ -118,4 +119,210 @@ public class WindowOpenerSchemaTests
         Assert.False(d.IsWindowOpener);
         Assert.Equal("窗帘", d.CurtainPanelTitle);
     }
+
+    /// <summary>
+    /// 易慧家这类系统窗：window-opener 服务只给开 / 停 / 关，位置与设定位置按扇写在
+    /// param-set-a / param-set-b 里（current-position-a 11、target-position-a 12）。
+    /// 以前只认主服务的 target-position，详情里就只剩三枚按键、拖不了开度。
+    /// </summary>
+    [Fact]
+    public void Evecca_ParamSetPositions_StillGetsSlider()
+    {
+        var d = Parse(EveccaNa03maSpec,
+            "urn:miot-spec-v2:device:window-opener:0000A043:evecca-na03ma:4");
+
+        Assert.True(d.IsWindowOpener);
+        Assert.True(d.IsCurtainLike);
+        Assert.True(d.CanSetCurtainPosition);
+
+        var schema = d.CurtainSchema;
+        Assert.NotNull(schema);
+        Assert.True(schema!.HasMotor);
+        Assert.Equal(2, schema.MotorSiid);
+        Assert.Equal(2, schema.MotorPiid);
+        Assert.Equal(0, schema.PauseValue);
+        Assert.Equal(1, schema.OpenValue);
+        Assert.Equal(2, schema.CloseValue);
+
+        // 主设定位置取 a 扇，b 扇挂在 ExtraTargets 上，两条一起写
+        Assert.True(schema.HasTarget);
+        Assert.Equal((8, 12), (schema.TargetSiid, schema.TargetPiid));
+        Assert.Equal(0, schema.TargetMin);
+        Assert.Equal(100, schema.TargetMax);
+        Assert.Equal(new[] { (9, 12) }, schema.ExtraTargets.Select(t => (t.Siid, t.Piid)));
+        Assert.Equal(new[] { (8, 12), (9, 12) }, schema.TargetRefs.Select(t => (t.Siid, t.Piid)));
+
+        // 当前位置同服务里取，读数取两扇平均
+        Assert.True(schema.HasPosition);
+        Assert.Equal((8, 11), (schema.PositionSiid, schema.PositionPiid));
+        Assert.Equal(new[] { (8, 11), (9, 11) }, schema.PositionRefs.Select(t => (t.Siid, t.Piid)));
+    }
+
+    /// <summary>主服务自带 target-position 的型号（易慧家推拉 1C）仍按原位解析，不多写别的服务。</summary>
+    [Fact]
+    public void Evecca_StandardTarget_NoExtraRefs()
+    {
+        var d = Parse(EveccaBwp03Spec,
+            "urn:miot-spec-v2:device:window-opener:0000A043:evecca-bwp03:1");
+
+        var schema = d.CurtainSchema;
+        Assert.NotNull(schema);
+        Assert.True(schema!.HasTarget);
+        Assert.Equal((2, 8), (schema.TargetSiid, schema.TargetPiid));
+        Assert.Empty(schema.ExtraTargets);
+        Assert.Equal((2, 7), (schema.PositionSiid, schema.PositionPiid));
+        Assert.Empty(schema.ExtraPositions);
+    }
+
+    private const string EveccaNa03maSpec = """
+    {
+      "services": [
+        {
+          "iid": 2,
+          "type": "urn:miot-spec-v2:service:window-opener:00007889:evecca-na03ma:1",
+          "description": "Window Opener",
+          "properties": [
+            {
+              "iid": 2,
+              "type": "urn:miot-spec-v2:property:motor-control:00000038:evecca-na03ma:1",
+              "description": "Motor Control",
+              "format": "uint8",
+              "access": ["write"],
+              "value-list": [
+                { "value": 0, "description": "Pause" },
+                { "value": 1, "description": "Open" },
+                { "value": 2, "description": "Close" }
+              ]
+            }
+          ]
+        },
+        {
+          "iid": 8,
+          "type": "urn:evecca-spec:service:param-set-a:00007802:evecca-na03ma:1",
+          "description": "param-set-a",
+          "properties": [
+            {
+              "iid": 10,
+              "type": "urn:evecca-spec:property:motor-control-a:0000000a:evecca-na03ma:1",
+              "format": "uint8",
+              "access": ["write"],
+              "value-list": [
+                { "value": 0, "description": "Pause" },
+                { "value": 1, "description": "Open" },
+                { "value": 2, "description": "Close" }
+              ]
+            },
+            {
+              "iid": 11,
+              "type": "urn:evecca-spec:property:current-position-a:0000000b:evecca-na03ma:1",
+              "format": "uint8",
+              "access": ["notify", "read"],
+              "unit": "percentage",
+              "value-range": [0, 100, 1]
+            },
+            {
+              "iid": 12,
+              "type": "urn:evecca-spec:property:target-position-a:0000000c:evecca-na03ma:1",
+              "format": "uint8",
+              "access": ["notify", "read", "write"],
+              "unit": "percentage",
+              "value-range": [0, 100, 1]
+            }
+          ]
+        },
+        {
+          "iid": 9,
+          "type": "urn:evecca-spec:service:param-set-b:00007803:evecca-na03ma:1",
+          "description": "param-set-b",
+          "properties": [
+            {
+              "iid": 10,
+              "type": "urn:evecca-spec:property:motor-control-b:0000000a:evecca-na03ma:1",
+              "format": "uint8",
+              "access": ["write"],
+              "value-list": [
+                { "value": 0, "description": "Pause" },
+                { "value": 1, "description": "Open" },
+                { "value": 2, "description": "Close" }
+              ]
+            },
+            {
+              "iid": 11,
+              "type": "urn:evecca-spec:property:current-position-b:0000000b:evecca-na03ma:1",
+              "format": "uint8",
+              "access": ["notify", "read"],
+              "unit": "percentage",
+              "value-range": [0, 100, 1]
+            },
+            {
+              "iid": 12,
+              "type": "urn:evecca-spec:property:target-position-b:0000000c:evecca-na03ma:1",
+              "format": "uint8",
+              "access": ["notify", "read", "write"],
+              "unit": "percentage",
+              "value-range": [0, 100, 1]
+            }
+          ]
+        }
+      ]
+    }
+    """;
+
+    private const string EveccaBwp03Spec = """
+    {
+      "services": [
+        {
+          "iid": 2,
+          "type": "urn:miot-spec-v2:service:window-opener:00007889:evecca-bwp03:1",
+          "description": "Window Opener",
+          "properties": [
+            {
+              "iid": 2,
+              "type": "urn:miot-spec-v2:property:motor-control:00000038:evecca-bwp03:1",
+              "description": "Motor Control",
+              "format": "uint8",
+              "access": ["write"],
+              "value-list": [
+                { "value": 0, "description": "Pause" },
+                { "value": 1, "description": "Open" },
+                { "value": 2, "description": "Close" }
+              ]
+            },
+            {
+              "iid": 7,
+              "type": "urn:miot-spec-v2:property:current-position:00000039:evecca-bwp03:1",
+              "description": "Current Position",
+              "format": "uint8",
+              "access": ["read", "notify"],
+              "unit": "percentage",
+              "value-range": [0, 100, 1]
+            },
+            {
+              "iid": 8,
+              "type": "urn:miot-spec-v2:property:target-position:0000003A:evecca-bwp03:1",
+              "description": "Target Position",
+              "format": "uint8",
+              "access": ["read", "write", "notify"],
+              "unit": "percentage",
+              "value-range": [0, 100, 1]
+            }
+          ]
+        },
+        {
+          "iid": 7,
+          "type": "urn:evecca-spec:service:param-set:00007801:evecca-bwp03:1",
+          "description": "param-set",
+          "properties": [
+            {
+              "iid": 3,
+              "type": "urn:evecca-spec:property:speed:00000003:evecca-bwp03:1",
+              "format": "uint8",
+              "access": ["notify", "read", "write"],
+              "value-range": [1, 10, 1]
+            }
+          ]
+        }
+      ]
+    }
+    """;
 }

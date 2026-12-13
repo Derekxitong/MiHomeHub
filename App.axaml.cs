@@ -48,6 +48,8 @@ public partial class App : Application
         InstallCrashLog();
         // 全局 ToolTip 形状：单行胶囊、换行改小圆角矩形（见 Controls/ToolTipShape.cs）
         Controls.ToolTipShape.Install();
+        // 独立窗体（弹窗 / 独立画面窗）统一去掉 DWM 那圈用壁纸去饱和画出来的 1px 灰边
+        InstallStandaloneWindowBorders();
 
         // 窗口尺寸自检（--self-test）：开一个真窗口跑「放大 / 还原」回归，不进正常启动流程
         if (Array.Exists(Environment.GetCommandLineArgs(),
@@ -359,6 +361,18 @@ public partial class App : Application
             var rising = frontmost && !wasFrontmost;
             wasFrontmost = frontmost;
 
+            // 点桌面组件和点 Dock 一样会把应用带到前台，但那不是「唤回主界面」：
+            // 主界面最小化时双击卡片空白处，这一拍若照常还原，看起来就是「点卡片莫名弹出主界面」。
+            // 光标压在组件上就当作点卡片，这一拍不动；点 Dock / 菜单栏图标时光标不在组件上。
+            try
+            {
+                if (Services.DesktopHost.IsCursorOnDesktopWidget()) return;
+            }
+            catch
+            {
+                // 取光标 / 量窗口失败就按原来的逻辑走，不能因为一次判定把看门狗停掉
+            }
+
             // 最小化这一档每拍都对一次账，不等「前台上升沿」：
             // 窗口最小化时应用本来就在前台，用户再点 Dock 图标不会产生上升沿，
             // 只等上升沿就永远等不到那次「点 Dock 唤回」。
@@ -513,6 +527,8 @@ public partial class App : Application
 
         desktop.Exit += (_, _) =>
         {
+            // 桌面组件最后几毫秒里的拖拽 / 拉伸可能还在待写队列里，退出前先落完再走
+            Services.DesktopGroupStore.Flush();
             _trayIcon?.Dispose();
             VoicePopupHost.CloseForShutdown();
             // 退出前把剩余活跃时长和队列发出去（最多等 3 秒，不拖慢关闭）
@@ -652,6 +668,48 @@ public partial class App : Application
     /// </para>
     /// </summary>
     private static void RestoreMainWindow(MainWindow main) => ShowMainWindow(main);
+
+    /// <summary>
+    /// 所有独立窗体开窗即去掉 DWM 那圈 1px 系统描边。
+    /// <para>
+    /// 它由 DWM 用壁纸去饱和调出来，壁纸越鲜艳越脏；主窗和桌面分区各自有 chrome 处理，
+    /// 只有弹窗（<c>SystemDecorations=None</c>）和独立画面窗（<c>ExtendClientAreaToDecorationsHint</c>）
+    /// 一直留着这条默认值 —— 所以这里挂在窗口路由事件上，一次注册盖住全部。
+    /// </para>
+    /// </summary>
+    private static void InstallStandaloneWindowBorders()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        Window.WindowOpenedEvent.AddClassHandler<Window>(
+            static (window, _) => ApplyStandaloneChrome(window, deferred: false),
+            RoutingStrategies.Direct | RoutingStrategies.Bubble);
+
+        // 换状态时 Avalonia 可能重算窗口样式（FRAMECHANGED 会把描边色重置回系统默认），补一次
+        Window.WindowStateProperty.Changed.AddClassHandler<Window>(
+            static (window, _) => ApplyStandaloneChrome(window, deferred: true));
+    }
+
+    private static void ApplyStandaloneChrome(Window window, bool deferred)
+    {
+        // 主窗（CustomWindow）由 WindowChrome 全套接管，这里不重复处理
+        if (window is Controls.CustomWindow) return;
+
+        // 整张卡片自绘的弹窗；带系统标题栏的普通窗那圈描边本来就是它的一部分，不动
+        var selfDrawn = window.SystemDecorations == SystemDecorations.None;
+        if (!selfDrawn && !window.ExtendClientAreaToDecorationsHint) return;
+
+        if (window.TryGetPlatformHandle()?.Handle is not { } hwnd || hwnd == nint.Zero) return;
+
+        // 状态变化可能就发生在 WM_SIZE 的调用栈里，反向调 DWM 有互等风险，统一排到下一轮
+        if (deferred) WindowChrome.RequestStandaloneChrome(hwnd, selfDrawn);
+        else
+        {
+            WindowChrome.ApplyStandaloneChrome(hwnd, selfDrawn);
+            // Avalonia 的扩展客户区 / 首帧样式还在收尾时可能再来一次 FRAMECHANGED，补一枪兜底
+            WindowChrome.RequestStandaloneChrome(hwnd, selfDrawn);
+        }
+    }
 
     private static void InstallCrashLog()
     {

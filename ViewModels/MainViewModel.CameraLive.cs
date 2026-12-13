@@ -303,6 +303,11 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(PowerWarnText));
         OnPropertyChanged(nameof(HasCustomDrawerName));
         OnPropertyChanged(nameof(CameraTalkSupported));
+        OnPropertyChanged(nameof(DrawerHasPowerScale));
+        OnPropertyChanged(nameof(DrawerHasWaterScale));
+        OnPropertyChanged(nameof(DrawerHasGasScale));
+        OnPropertyChanged(nameof(DrawerHasNetworkScale));
+        OnPropertyChanged(nameof(DrawerHasAnyScale));
         RefreshCameraTalkState();
         // 打开摄像头详情就摸一次防火墙：还没放行的话，不用等播放失败就能看到一键放行
         if (value is { IsCamera: true }) RefreshCameraFirewallAllow();
@@ -354,7 +359,7 @@ public partial class MainViewModel
 
     /// <summary>设置页显示的保存位置：没改过就写默认说明，改过就铺完整路径。</summary>
     public string CameraCaptureDirDisplay => string.IsNullOrEmpty(AppSettingsStore.CameraCaptureDir)
-        ? "默认：截图进「图片\\MiHomeHub」，录像进「视频\\MiHomeHub」"
+        ? "默认：图片\\MiHomeHub、视频\\MiHomeHub"
         : AppSettingsStore.CameraCaptureDir;
 
     public bool HasCustomCameraCaptureDir => !string.IsNullOrEmpty(AppSettingsStore.CameraCaptureDir);

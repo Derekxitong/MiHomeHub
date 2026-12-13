@@ -516,9 +516,12 @@
         <!-- ================= 下面的弹窗一律「开关一响才建」 =================
              它们平时全关着，开屏时却都要跟着整棵树实例化、挂上视觉树，十几个弹窗是首帧前最大的一笔固定开销。
              包成 DeferredView 之后开屏只建真正要显示的那一两个（未登录时的登录弹窗、强制更新弹窗），
-             其余等用户点开对应入口时再建；建好就常驻，关掉再打开不重建，滚动位置和选择状态都还在。 -->
+             其余等用户点开对应入口时再建；建好就常驻，关掉再打开不重建，滚动位置和选择状态都还在。
+             层级：抽屉 100 < 场景编辑 110 / 顶栏浮层 120 < 这里的模态弹窗 200 < 设备改名 300。
+             弹窗都在 200，是为了从抽屉里点「替换设备」「倍率」这类入口时，弹窗永远盖在右侧详情之上，
+             不会被详情挡住半截；同层之间按文档顺序叠放，后声明的压在先声明的上面（设置上的确认弹窗靠这个）。 -->
         <!-- ================= 环境概览明细弹窗 ================= -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsEnvDetailOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsEnvDetailOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:EnvDetailDialogView />
@@ -526,7 +529,7 @@
             </ctl:DeferredView.ContentTemplate>
         </ctl:DeferredView>
         <!-- ================= 天气城市选择弹窗（点首页天气胶囊唤出） ================= -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding WeatherPickerOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding WeatherPickerOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:WeatherCityDialogView />
@@ -534,15 +537,15 @@
             </ctl:DeferredView.ContentTemplate>
         </ctl:DeferredView>
         <!-- ================= 「数据看板」卡片显隐弹窗（标题旁「编辑」唤出） ================= -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsTrendCardEditOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsTrendCardEditOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:TrendCardDialogView />
                 </DataTemplate>
             </ctl:DeferredView.ContentTemplate>
         </ctl:DeferredView>
-        <!-- ================= 电量统计倍率弹窗（标题旁「电量倍率」唤出） ================= -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsEnergyScaleOpen}">
+        <!-- ================= 倍率设置中心（标题旁、数据卡标题旁与设备详情里的入口唤出） ================= -->
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsScaleCenterOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:EnergyScaleDialogView />
@@ -550,14 +553,14 @@
             </ctl:DeferredView.ContentTemplate>
         </ctl:DeferredView>
         <!-- ================= 预览数据说明弹窗（首次遇到预览卡自动弹，点卡片「预览」标识也能唤出） ================= -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsTrendPreviewNoticeOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsTrendPreviewNoticeOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:TrendPreviewDialogView />
                 </DataTemplate>
             </ctl:DeferredView.ContentTemplate>
         </ctl:DeferredView>
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsScaleDetailOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsScaleDetailOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:ScaleDetailDialogView />
@@ -565,7 +568,7 @@
             </ctl:DeferredView.ContentTemplate>
         </ctl:DeferredView>
         <!-- ================= 登录弹窗（遮罩 + 居中卡片，跨满整个窗口与「设置」一致） ================= -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsLoginOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsLoginOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:LoginDialogView />
@@ -574,7 +577,7 @@
         </ctl:DeferredView>
         <!-- ================= 设置弹窗（走 DialogPopup 基类：遮罩 + 居中卡片 + 标题栏 + 滚动正文） ================= -->
         <!-- 基类外壳跨满整个窗口（含 48px 标题栏），卡片以全窗口为基准居中 -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsSettingsOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsSettingsOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:SettingsDialogView />
@@ -582,7 +585,7 @@
             </ctl:DeferredView.ContentTemplate>
         </ctl:DeferredView>
         <!-- ================= 赞赏支持弹窗（设置·关于里那颗按钮唤出，压在设置弹窗之上） ================= -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsSupportOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsSupportOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:SupportDialogView />
@@ -590,7 +593,7 @@
             </ctl:DeferredView.ContentTemplate>
         </ctl:DeferredView>
         <!-- ================= 强制更新弹窗（后台 force=true，只能升级或退出） ================= -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsForceUpdateOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsForceUpdateOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:UpdateRequiredDialogView />
@@ -598,7 +601,7 @@
             </ctl:DeferredView.ContentTemplate>
         </ctl:DeferredView>
         <!-- ================= 更新详情弹窗（标题栏「查看详情」打开，可稍后再装） ================= -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsUpdateDetailsOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsUpdateDetailsOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:UpdateDetailsDialogView />
@@ -606,7 +609,7 @@
             </ctl:DeferredView.ContentTemplate>
         </ctl:DeferredView>
         <!-- ================= 换设备弹窗（把自动化里的旧设备一次性换成新设备） ================= -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsDeviceReplaceOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsDeviceReplaceOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:DeviceReplaceDialogView />
@@ -614,7 +617,7 @@
             </ctl:DeferredView.ContentTemplate>
         </ctl:DeferredView>
         <!-- ================= 操作日志弹窗（走 DialogPopup 基类：遮罩 + 居中卡片，跨满整个窗口） ================= -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsLogOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsLogOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:LogDialogView />
@@ -622,7 +625,7 @@
             </ctl:DeferredView.ContentTemplate>
         </ctl:DeferredView>
         <!-- ================= 切换渲染管线后的重启确认（压在设置弹窗之上） ================= -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsGpuRestartConfirmOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsGpuRestartConfirmOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:RestartConfirmDialogView />
@@ -630,7 +633,7 @@
             </ctl:DeferredView.ContentTemplate>
         </ctl:DeferredView>
         <!-- ================= 导入用户数据备份（设置·关于里唤出，压在设置弹窗之上） ================= -->
-        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" When="{Binding IsUserDataImportOpen}">
+        <ctl:DeferredView Grid.Row="0" Grid.RowSpan="2" ZIndex="200" When="{Binding IsUserDataImportOpen}">
             <ctl:DeferredView.ContentTemplate>
                 <DataTemplate x:DataType="vm:MainViewModel">
                     <views:UserDataImportDialogView />

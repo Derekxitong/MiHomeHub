@@ -19,7 +19,7 @@ namespace MiHomeHub.Services.Weather;
 /// ① 实况与预报：<c>https://api.open-meteo.com/v1/forecast</c>，一次请求里取
 ///    current（温度 / 天气代码 / 体感 / 湿度 / 风 / 云量）与 daily（当天最高最低、降水概率）；
 ///    <c>timezone=auto</c> 让日出日落与「今天」都按当地时区算，换成别的时区的城市也对得上。
-/// ② 城市搜索（鼠标移入胶囊后的城市选择）：<b>本地离线索引</b>（全国省 + 地级市，中文 /
+/// ② 城市搜索（鼠标移入胶囊后的城市选择）：<b>本地离线索引</b>（全国省 + 市 + 县区，中文 /
 ///    全拼 / 首字母三路匹配，见 <see cref="ChinaCities"/>），零网络、零配额；没命中
 ///    （海外城市等）才兜底 <c>geocoding-api.open-meteo.com</c>。**返回候选列表**，
 ///    点选一个才真正切换。
@@ -261,11 +261,11 @@ public static class WeatherData
     // ───────────────────────── 城市搜索（返回候选列表） ─────────────────────────
 
     /// <summary>
-    /// 城市搜索：**先查本地离线索引**（397 条全国省市，中文 / 全拼 / 首字母三路匹配），
+    /// 城市搜索：**先查本地离线索引**（3 200 余条全国省市县，中文 / 全拼 / 首字母三路匹配），
     /// 没命中才走 Open-Meteo 地理编码（海外城市、境外地名）。这样中文城市「遵义 / 苏州 /
     /// 呼和浩特」秒出，且完全不占在线配额；**返回候选列表**，点选后才真正切城市。
     /// </summary>
-    public static async Task<IReadOnlyList<GeoPlace>> SearchCitiesAsync(string name, int limit = 6)
+    public static async Task<IReadOnlyList<GeoPlace>> SearchCitiesAsync(string name, int limit = 8)
     {
         if (string.IsNullOrWhiteSpace(name)) return Array.Empty<GeoPlace>();
         var local = SearchLocalCities(name, limit);
@@ -274,26 +274,26 @@ public static class WeatherData
     }
 
     /// <summary>
-    /// 本地索引匹配：中文 / 全拼 / 首字母都按「前缀 &gt; 包含」打分，同名城市按所属省区分
-    /// （「朝阳」会给出辽宁、北京等候选，不会悄悄挑一个）。命中 0 条就交在线兜底。
+    /// 本地索引匹配：中文 / 全拼 / 首字母都按「前缀 &gt; 包含」打分，同名城市按归属区分
+    /// （「朝阳」会给出北京朝阳区、长春朝阳区等候选，不会悄悄挑一个）。命中 0 条就交在线兜底。
     /// </summary>
     private static List<GeoPlace> SearchLocalCities(string name, int limit)
     {
         string q = name.Trim();
         string lower = q.ToLowerInvariant();
-        var scored = new List<(int Score, ChinaCities.Entry E)>(16);
+        var scored = new List<(int Score, ChinaCities.Entry E)>(32);
 
         foreach (var e in ChinaCities.All)
         {
             int score = MatchScore(e, q, lower);
             if (score > 0) scored.Add((score, e));
         }
-        // 稳定排序：分高的在前；同分按人口直觉（省级/直辖市排前）再按名字长度
+        // 稳定排序：分高的在前；同分先按行政层级（省 / 市 排在县区前，避免搜「南京」先冒出一堆同音县城）
         scored.Sort((a, b) =>
         {
             int c = b.Score.CompareTo(a.Score);
             if (c != 0) return c;
-            c = a.E.Region.Length.CompareTo(b.E.Region.Length); // 省本级 Region 为空 → 排前
+            c = a.E.Level.CompareTo(b.E.Level);
             return c != 0 ? c : string.CompareOrdinal(a.E.Name, b.E.Name);
         });
 

@@ -193,13 +193,54 @@ internal static class PopupPlacement
     }
 
     /// <summary>
-    /// 主屏工作区与缩放：toast 堆叠要按每张卡的实测高度自己算纵向落点，
-    /// 只借这里统一挑屏口径（主屏），不再各自去碰 <see cref="Screens"/>。
+    /// 按「哪块屏 + 哪个角 + 内缩多少」摆一扇窗：告警小窗这类用户自己选落点的弹窗用。
+    /// <paramref name="screenIndex"/> -1 = 主屏，n = <c>Screens.All[n]</c>（选不中就落回主屏）；
+    /// <paramref name="corner"/> 0 左上 / 1 右上 / 2 左下 / 3 右下；
+    /// 偏移按选中的角往里缩，单位 DIP，窗口比工作区还大时夹到左上，不越过屏边。
     /// </summary>
-    public static (PixelRect WorkArea, double Scale) PrimaryWorkArea(Window win)
+    public static bool PlaceAtCorner(Window win, double widthDip, double heightDip,
+        int screenIndex, int corner, double offsetXDip, double offsetYDip)
     {
         var screens = ScreensOf(win);
-        var screen = screens?.Primary ?? (screens is { All.Count: > 0 } ? screens.All[0] : null);
+        if (screens == null) return false;
+
+        var screen = screenIndex >= 0 && screenIndex < screens.All.Count
+            ? screens.All[screenIndex]
+            : screens.Primary ?? (screens.All.Count > 0 ? screens.All[0] : null);
+        if (screen == null) return false;
+
+        var scale = screen.Scaling > 0 ? screen.Scaling : win.RenderScaling;
+        if (scale <= 0) scale = 1;
+
+        var w = (int)Math.Ceiling(Math.Max(1, widthDip) * scale);
+        var h = (int)Math.Ceiling(Math.Max(1, heightDip) * scale);
+        var wa = screen.WorkingArea;
+        var mx = (int)Math.Round(Math.Max(0, offsetXDip) * scale);
+        var my = (int)Math.Round(Math.Max(0, offsetYDip) * scale);
+
+        var right = corner is 1 or 3;
+        var bottom = corner is 2 or 3;
+        var x = right ? wa.Right - w - mx : wa.X + mx;
+        var y = bottom ? wa.Bottom - h - my : wa.Y + my;
+        x = Math.Clamp(x, wa.X, Math.Max(wa.X, wa.Right - w));
+        y = Math.Clamp(y, wa.Y, Math.Max(wa.Y, wa.Bottom - h));
+
+        win.Position = new PixelPoint(x, y);
+        DesktopLog.Write($"[popup] {win.GetType().Name} corner screen={screenIndex} corner={corner} " +
+                         $"size={w}x{h} scale={scale:F2} wa={wa} → ({x},{y})");
+        return true;
+    }
+
+    /// <summary>
+    /// 按用户选的屏幕挑工作区：<paramref name="screenIndex"/> -1 = 主屏，n = <c>Screens.All[n]</c>（选不中落回主屏）。
+    /// 提示卡和小窗都按这一份口径落位，屏幕选同一块时两者贴的就是同一角。
+    /// </summary>
+    public static (PixelRect WorkArea, double Scale) CornerWorkArea(Window win, int screenIndex)
+    {
+        var screens = ScreensOf(win);
+        var screen = screenIndex >= 0 && screens is { } s && screenIndex < s.All.Count
+            ? s.All[screenIndex]
+            : screens?.Primary ?? (screens is { All.Count: > 0 } ? screens.All[0] : null);
         var scale = screen is { Scaling: > 0 } ? screen.Scaling : win.RenderScaling;
         return (screen?.WorkingArea ?? new PixelRect(0, 0, 1920, 1080), scale > 0 ? scale : 1);
     }

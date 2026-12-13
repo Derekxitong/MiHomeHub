@@ -1166,9 +1166,10 @@ public partial class MainViewModel : ObservableObject
             }
             return;
         }
-        if (DeviceStateReader.CurtainPositionKey(device) is { } curtainKey)
+        var curtainKeys = DeviceStateReader.CurtainPositionKeys(device).ToList();
+        if (curtainKeys.Count > 0)
         {
-            keys.Add((device.TargetDid, curtainKey.Siid, curtainKey.Piid));
+            foreach (var key in curtainKeys) keys.Add((device.TargetDid, key.Siid, key.Piid));
             return;
         }
         if (device.HasPower) keys.Add((device.TargetDid, device.PowerSiid, device.PowerPiid));
@@ -1194,6 +1195,19 @@ public partial class MainViewModel : ObservableObject
                 ch.IsOn = v is true;
             }
             device.SyncOnFromChannels();
+            return;
+        }
+        if (device.CurtainSchema is { IsMultiMotor: true } multi)
+        {
+            // 多电机：总控与分控的位置都读回来了，逐条写回；没有总控时整机态由通道聚合
+            foreach (var ch in multi.Channels)
+            {
+                if (!ch.HasPosition) continue;
+                if (!map.TryGetValue((device.TargetDid, ch.PositionSiid, ch.PositionPiid), out var channelValue) || channelValue == null)
+                    continue;
+                try { ch.CurtainPosition = Math.Clamp(Convert.ToInt32(channelValue), 0, 100); }
+                catch { /* 读数格式不认识就保持本地态，别让一次回读失败卡住快捷键 */ }
+            }
             return;
         }
         if (DeviceStateReader.CurtainPositionKey(device) is { } curtainKey &&

@@ -30,30 +30,28 @@ public enum HotkeyToastKind
     Alert
 }
 
-/// <summary>toast 左侧图标：快捷键用闪电，定时任务用时钟，摄像头事件用相机。</summary>
+/// <summary>toast 左侧图标：快捷键用闪电，定时任务用时钟，摄像头事件用相机，离线设备用网络。</summary>
 public enum HotkeyToastGlyph
 {
     Bolt,
     Clock,
-    Camera
+    Camera,
+    Device
 }
 
 /// <summary>
-/// 桌面 toast 的堆叠队列：每条提示一扇无边框小窗，从右下角往上排，最多同时
+/// 桌面 toast 的堆叠队列：每条提示一扇无边框小窗，贴设置里选的屏幕角落排，最多同时
 /// <see cref="AppSettingsStore.ToastStackLimit"/> 条（默认 5，设置里可改 1～10）。
-/// 新提示从角落滑入，旧提示平滑上移让位；某条到时 / 被点掉时先淡出下沉，
-/// 上面的卡片再顺势下落补位。每条各自倒计时、各自点 × 关闭，互不顶替。
+/// 新提示从角落滑入，旧提示平滑让位；某条到时 / 被点掉时先淡出下沉，
+/// 后面的卡片再顺势补位。每条各自倒计时、各自点 × 关闭，互不顶替。
+/// <para>
+/// 落点和告警视频小窗共用同一份设置（屏幕 / 角落 / 边距）：两者只差内容，位置完全一致。
+/// </para>
 /// </summary>
 public static class HotkeyToast
 {
-    /// <summary>自动消失模式的停留时长，也是底部进度条走完的时间。</summary>
-    private const int HoldMs = 5000;
-
     /// <summary>进度条刷新间隔。</summary>
     private const int TickMs = 40;
-
-    /// <summary>贴屏幕右下角的留白（DIP）。</summary>
-    private const int MarginDip = 18;
 
     /// <summary>两张卡片本体之间的缝（DIP）。</summary>
     private const double CardGapDip = 10;
@@ -62,7 +60,10 @@ public static class HotkeyToast
     private const double CardTopInsetDip = 14;
     private const double CardBottomInsetDip = 18;
 
-    /// <summary>堆叠顺序：第 0 条贴着右下角（最新），往后依次往上。</summary>
+    /// <summary>卡片在窗口里的左右留白（XAML 同一处 Margin 的左右两值）。</summary>
+    private const double CardInsetXDip = 14;
+
+    /// <summary>堆叠顺序：第 0 条贴着所选角落（最新），往后依次排开。</summary>
     private static readonly List<Entry> Stack = new();
 
     private static DispatcherTimer? _slideTimer;
@@ -80,6 +81,8 @@ public static class HotkeyToast
         public double HeightDip;
         public double WidthDip;
         public bool Persistent;
+        /// <summary>自动消失的停留时长（毫秒），常驻时为 0。</summary>
+        public int HoldMs;
         public bool Closing;
     }
 
@@ -87,30 +90,33 @@ public static class HotkeyToast
     /// 显示一条执行结果；任意线程可调，内部会切到 UI 线程。
     /// <paramref name="onClick"/> 非空时卡片可点：点一下收起提示并执行回调（如打开对应摄像头画面）。
     /// </summary>
-    /// <paramref name="persistentOverride"/> 非空时覆盖全局消失方式（摄像头告警有自己的独立设置）。</paramref>
+    /// <paramref name="dismissSecondsOverride"/> 非空时覆盖全局消失方式（摄像头告警有自己的独立设置）：
+    /// 0 = 常驻到点 ×，&gt;0 = 几秒后自动消失。</paramref>
     /// <paramref name="thumbnail"/> 可选缩略图（摄像头告警的事件截图）。</paramref>
     public static void Show(string head, string body, HotkeyToastKind kind = HotkeyToastKind.Done,
-        HotkeyToastGlyph glyph = HotkeyToastGlyph.Bolt, Action? onClick = null, bool? persistentOverride = null,
+        HotkeyToastGlyph glyph = HotkeyToastGlyph.Bolt, Action? onClick = null, int? dismissSecondsOverride = null,
         Bitmap? thumbnail = null)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => Show(head, body, kind, glyph, onClick, persistentOverride, thumbnail));
+            Dispatcher.UIThread.Post(() => Show(head, body, kind, glyph, onClick, dismissSecondsOverride, thumbnail));
             return;
         }
 
-        _ = ShowAsync(head, body, kind, glyph, onClick, persistentOverride, thumbnail);
+        _ = ShowAsync(head, body, kind, glyph, onClick, dismissSecondsOverride, thumbnail);
     }
 
     private static async Task ShowAsync(string head, string body, HotkeyToastKind kind,
-        HotkeyToastGlyph glyph, Action? onClick, bool? persistentOverride, Bitmap? thumbnail)
+        HotkeyToastGlyph glyph, Action? onClick, int? dismissSecondsOverride, Bitmap? thumbnail)
     {
         try
         {
+            var seconds = Math.Max(0, dismissSecondsOverride ?? AppSettingsStore.EffectiveToastDismissSeconds);
             var entry = new Entry
             {
                 Window = new HotkeyToastWindow(),
-                Persistent = persistentOverride ?? !AppSettingsStore.ToastAutoDismiss
+                Persistent = seconds == 0,
+                HoldMs = seconds * 1000
             };
 
             entry.Window.SetContent(head, body, kind, glyph, onClick, () => _ = CloseAsync(entry),
@@ -222,12 +228,13 @@ public static class HotkeyToast
     {
         try
         {
+            var holdMs = Math.Max(TickMs, entry.HoldMs);
             var elapsed = 0;
-            while (elapsed < HoldMs)
+            while (elapsed < holdMs)
             {
                 await Task.Delay(TickMs, entry.Cts.Token);
                 elapsed += TickMs;
-                entry.Window.SetProgress(1 - elapsed / (double)HoldMs);
+                entry.Window.SetProgress(1 - elapsed / (double)holdMs);
             }
         }
         catch (OperationCanceledException)
@@ -294,7 +301,23 @@ public static class HotkeyToast
     }
 
     /// <summary>
-    /// 重排每张卡的目标位置：第 0 条贴右下角，其余按上一张卡片本体的顶边往上叠。
+    /// 设置里改了提示落点（屏幕 / 角落 / 边距）：屏幕上已经开着的提示当场重排过去。
+    /// 视频小窗那边由 <see cref="CameraPlayerHost.ApplyAlertPlacement"/> 一起跟上，两者落点始终一致。
+    /// </summary>
+    public static void ApplyPlacement()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(ApplyPlacement);
+            return;
+        }
+
+        Layout(animate: true);
+    }
+
+    /// <summary>
+    /// 重排每张卡的目标位置：第 0 条贴所选角落，往后按上一张卡片本体让开一条缝依次排。
+    /// 底角（左下 / 右下）从下往上叠，顶角（左上 / 右上）从上往下叠。
     /// <paramref name="animate"/> = false 时直接落位（首帧用）；<paramref name="snap"/> 指定的那条直接落位，其余用滑动动画。
     /// </summary>
     private static void Layout(bool animate, Entry? snap = null)
@@ -307,24 +330,31 @@ public static class HotkeyToast
 
         var first = Stack[0].Window;
 
-        var (wa, scale) = PopupPlacement.PrimaryWorkArea(first);
-        var margin = (int)Math.Round(MarginDip * scale);
+        var (wa, scale) = PopupPlacement.CornerWorkArea(first, AppSettingsStore.CameraAlertScreen);
+        var topCorner = AppSettingsStore.CameraAlertCorner is 0 or 1;
+        var x = PlaceX(wa, scale, Stack[0].WidthDip > 1 ? Stack[0].WidthDip : 356);
         var gap = CardGapDip * scale;
         var inset = (CardTopInsetDip + CardBottomInsetDip) * scale;
-        var x = PlaceX(wa, margin, Stack[0].WidthDip > 1 ? Stack[0].WidthDip : 356, scale);
+        var marginY = (int)Math.Round(Math.Max(0, AppSettingsStore.CameraAlertOffsetY) * scale);
+        var topInset = (int)Math.Round(CardTopInsetDip * scale);
+        var bottomInset = (int)Math.Round(CardBottomInsetDip * scale);
 
-        // 第 0 条先按窗口底边对齐，再逐张往上推：下一张窗口顶边 = 上一张顶边 − 卡片高 − 缝
-        var cursor = (double)(wa.Bottom - margin);
+        // 第一张的窗口边：底角按卡片底边离屏幕底 marginY，顶角按卡片顶边离屏幕顶 marginY
+        var cursor = topCorner
+            ? (double)(wa.Y + marginY - topInset)
+            : wa.Bottom - marginY + bottomInset;
+
+        // 往后逐张排：窗口顶边 = 上一张卡片让开一条缝后的位置
         foreach (var e in Stack)
         {
             // 还没量到真实高度的那条（刚插入、正在透明状态下等尺寸）先不占位，
-            // 免得它用估算值把已有卡片顶上去又落回来
+            // 免得它用估算值把已有卡片顶开又落回来
             if (e.HeightDip <= 1) continue;
 
-            // 高度是 DIP、落点是物理像素：不乘缩放，150% 屏上一张卡会往下多压半个卡身高
+            // 高度是 DIP、落点是物理像素：不乘缩放，150% 屏上一张卡会多压半个卡身高
             var h = Math.Max(1, e.HeightDip * scale);
-            e.TargetY = cursor - h;
-            cursor = e.TargetY + inset - gap;
+            e.TargetY = topCorner ? cursor : cursor - h;
+            cursor = topCorner ? e.TargetY + h - inset + gap : e.TargetY + inset - gap;
 
             if (!animate || ReferenceEquals(e, snap))
             {
@@ -336,11 +366,21 @@ public static class HotkeyToast
         if (animate) StartSlide();
     }
 
-    /// <summary>右缘对齐、夹进工作区的横坐标（所有卡片同宽，算一次即可）。</summary>
-    private static int PlaceX(PixelRect wa, int margin, double widthDip, double scale)
+    /// <summary>
+    /// 按所选角落定左右缘：右角贴右、左角贴左，卡片本体离屏边留出设置里的水平边距。
+    /// 所有卡片同宽，算一次即可。
+    /// </summary>
+    private static int PlaceX(PixelRect wa, double scale, double widthDip)
     {
+        var insetX = (int)Math.Round(CardInsetXDip * scale);
         var w = (int)Math.Ceiling(Math.Max(1, widthDip) * scale);
-        return Math.Clamp(wa.Right - w - margin, wa.X, Math.Max(wa.X, wa.Right - w));
+        var cardW = Math.Max(1, w - insetX * 2);
+        var margin = (int)Math.Round(Math.Max(0, AppSettingsStore.CameraAlertOffsetX) * scale);
+        var right = AppSettingsStore.CameraAlertCorner is 1 or 3;
+
+        var cardX = right ? wa.Right - margin - cardW : wa.X + margin;
+        cardX = Math.Clamp(cardX, wa.X, Math.Max(wa.X, wa.Right - cardW));
+        return cardX - insetX;
     }
 
     private static void StartSlide()
@@ -369,8 +409,7 @@ public static class HotkeyToast
 
         var first = Stack[0].Window;
 
-        var (wa, scale) = PopupPlacement.PrimaryWorkArea(first);
-        var margin = (int)Math.Round(MarginDip * scale);
+        var (wa, scale) = PopupPlacement.CornerWorkArea(first, AppSettingsStore.CameraAlertScreen);
         var moving = false;
 
         foreach (var e in Stack)
@@ -385,7 +424,7 @@ public static class HotkeyToast
                 moving = true;
             }
 
-            var x = PlaceX(wa, margin, e.WidthDip > 1 ? e.WidthDip : 356, scale);
+            var x = PlaceX(wa, scale, e.WidthDip > 1 ? e.WidthDip : 356);
             e.Window.Position = new PixelPoint(x, (int)Math.Round(e.Y));
         }
 

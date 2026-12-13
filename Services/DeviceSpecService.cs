@@ -5,9 +5,11 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using MiHomeHub.Models;
 
@@ -116,8 +118,131 @@ public static class DeviceSpecService
             }
         }
 
+        // 型号兜底：像 NOVO 前后双排这类第三方型号，设备级规格拿不到、列表里又可能缺 spec_type，
+        // 公开站只认带尾部 ID 的完整 urn（novo-e65:1:0000D031），只能拿型号去公开索引里反查。
+        // 索引只在前面几条路全失败时才拉，且按天缓存，不影响常规设备的启动速度。
+        if (!string.IsNullOrWhiteSpace(device.Model))
+        {
+            try
+            {
+                var type = await FindPublicTypeByModelAsync(device.Model);
+                if (!string.IsNullOrEmpty(type))
+                {
+                    var url = "https://miot-spec.org/miot-spec-v2/instance?type=" +
+                              Uri.EscapeDataString(type);
+                    var json = await Http.GetStringAsync(url);
+                    using var doc = JsonDocument.Parse(json);
+                    var spec = ParseRoot(doc.RootElement);
+                    if (spec.Valid)
+                    {
+                        ApplyModelQuirks(spec, device);
+                        return spec;
+                    }
+                }
+            }
+            catch
+            {
+                // 索引或公开站不可用：维持旧行为，整台设备按通用面板展示
+            }
+        }
+
         Cache.TryRemove(key, out _);
         return null;
+    }
+
+    // ===== 公开规格索引（型号 → 完整实例 urn） =====
+
+    private static readonly SemaphoreSlim PublicIndexLock = new(1, 1);
+    private static Dictionary<string, string>? _publicTypeByModel;
+    private static DateTime _publicIndexFetchedAt;
+
+    private static async Task<string?> FindPublicTypeByModelAsync(string model)
+    {
+        var map = await LoadPublicIndexAsync().ConfigureAwait(false);
+        return map.TryGetValue(model.Trim(), out var type) ? type : null;
+    }
+
+    /// <summary>
+    /// 拉公开规格站的 released 实例表（约 2 MB，型号 → 完整 urn），缓存到 spec-lib 一天。
+    /// 同一型号有多个版本时保留最后一条（接口按发布时间升序）。
+    /// </summary>
+    private static async Task<Dictionary<string, string>> LoadPublicIndexAsync()
+    {
+        await PublicIndexLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_publicTypeByModel is not null &&
+                DateTime.UtcNow - _publicIndexFetchedAt < TimeSpan.FromHours(24))
+                return _publicTypeByModel;
+
+            var path = Path.Combine(AppPaths.Dir, "spec-lib", "public-instances.json");
+            try
+            {
+                if (File.Exists(path) &&
+                    DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < TimeSpan.FromHours(24))
+                {
+                    var cached = ParsePublicIndex(File.ReadAllText(path));
+                    if (cached.Count > 0)
+                    {
+                        _publicTypeByModel = cached;
+                        _publicIndexFetchedAt = DateTime.UtcNow;
+                        return cached;
+                    }
+                }
+            }
+            catch
+            {
+                // 缓存读坏了就走网络，不阻塞设备加载
+            }
+
+            var json = await Http.GetStringAsync("https://miot-spec.org/miot-spec-v2/instances?status=released")
+                .ConfigureAwait(false);
+            var map = ParsePublicIndex(json);
+            if (map.Count > 0)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    File.WriteAllText(path, json);
+                }
+                catch
+                {
+                    // 写不进盘不影响本次使用
+                }
+            }
+            _publicTypeByModel = map;
+            _publicIndexFetchedAt = DateTime.UtcNow;
+            return map;
+        }
+        finally
+        {
+            PublicIndexLock.Release();
+        }
+    }
+
+    private static Dictionary<string, string> ParsePublicIndex(string json)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("instances", out var arr) ||
+                arr.ValueKind != JsonValueKind.Array)
+                return map;
+            foreach (var el in arr.EnumerateArray())
+            {
+                if (el.ValueKind != JsonValueKind.Object) continue;
+                var model = el.TryGetProperty("model", out var m) ? m.GetString() : null;
+                var type = el.TryGetProperty("type", out var t) ? t.GetString() : null;
+                if (string.IsNullOrWhiteSpace(model) || string.IsNullOrWhiteSpace(type)) continue;
+                map[model.Trim()] = type;
+            }
+        }
+        catch
+        {
+            // 返回格式变了就当没有索引
+        }
+        return map;
     }
 
     /// <summary>
@@ -238,6 +363,7 @@ public static class DeviceSpecService
             RawDesc = desc,
             ServiceName = source.ServiceName,
             ServiceDesc = source.ServiceDesc,
+            ServiceLabel = source.ServiceLabel,
             Format = "uint32",
             Readable = true,
             Writable = false,
@@ -285,12 +411,16 @@ public static class DeviceSpecService
                 ?? MiotStdLib.Service(typeEl.GetString())
                 ?? SpecZh.TranslateName(serviceName)
                 ?? SpecZh.Localize(svcDescText) ?? svcDescText ?? serviceName;
+            // 规格原文的服务名单独留一份：净水器一机多芯，属性描述全是「滤芯剩余寿命」，
+            // 只有「复合滤芯 PPC / RO400G反渗透滤芯」这种服务名能分清谁是谁。
+            var serviceLabel = !string.IsNullOrWhiteSpace(svcComment) ? svcComment.Trim()
+                : (svcDescText ?? "").Trim();
 
             if (svc.TryGetProperty("properties", out var props) && props.ValueKind == JsonValueKind.Array)
             {
                 foreach (var p in props.EnumerateArray())
                 {
-                    var prop = ParseProperty(p, siid, serviceName, serviceDesc, typeEl.GetString());
+                    var prop = ParseProperty(p, siid, serviceName, serviceDesc, serviceLabel, typeEl.GetString());
                     if (prop != null) spec.Properties.Add(prop);
                 }
             }
@@ -356,7 +486,7 @@ public static class DeviceSpecService
     }
 
     private static SpecPropertyDef? ParseProperty(JsonElement p, int siid, string serviceName,
-        string serviceDesc, string? serviceType)
+        string serviceDesc, string serviceLabel, string? serviceType)
     {
         if (p.ValueKind != JsonValueKind.Object) return null;
         if (!p.TryGetProperty("type", out var t)) return null;
@@ -423,6 +553,7 @@ public static class DeviceSpecService
             RawDesc = rawDesc,
             ServiceName = serviceName,
             ServiceDesc = serviceDesc,
+            ServiceLabel = serviceLabel,
             Format = ReadText(p, "format") ?? "",
             Readable = readable,
             Writable = writable,

@@ -448,17 +448,36 @@ public class DialogPopup : ContentControl
     }
 
     /// <summary>
-    /// 点遮罩关闭。判定放在按下而不是抬起：拖动标题栏移动窗口时，抬起的那一刻光标可能已经在遮罩上，
-    /// 用抬起判定会把「拖完松手」误当成「点了遮罩」，窗口直接被关掉。
+    /// 这一次按下是不是落在遮罩上。关闭放在抬起做：按下就关的话，弹窗瞬间隐藏，
+    /// 紧接着的抬起会落到它下面那层（详情遮罩等）上，一次点击连带把后面的层也关掉。
+    /// 抬起时弹窗还亮着，事件只走到自己这里，下面那层收不到。
+    /// </summary>
+    private bool _maskPressed;
+
+    /// <summary>
+    /// 点遮罩关闭。用「按下记、抬起关」：按下判一次是不是遮罩，抬起才真正关。
+    /// 拖标题栏时按下不在遮罩上，松手落到遮罩也不会误关窗口。
     /// </summary>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (e.Source is Control { Classes: not null } source && source.Classes.Contains(MaskClass))
-        {
-            e.Handled = true;
-            Close();
-        }
+        _maskPressed = e.Source is Control { Classes: not null } source && source.Classes.Contains(MaskClass);
+        if (_maskPressed) e.Handled = true;
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (!_maskPressed) return;
+        _maskPressed = false;
+        e.Handled = true;
+        Close();
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        _maskPressed = false;
     }
 
     /// <summary>走宿主给的关闭命令，让遮罩点击与右上角按钮落在同一个出口。</summary>

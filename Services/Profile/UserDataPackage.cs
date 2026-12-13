@@ -458,16 +458,21 @@ public static class UserDataPackage
 
     private static bool MergeEnergyScale(JsonObject local, JsonObject incoming)
     {
-        // 版本号固定用本机当前的格式（2）：万一包里带的是旧口径，跟着改会让整套倍率被当成无效丢弃
-        if (incoming.TryGetPropertyValue("Scales", out var scales) && scales is JsonObject incomingScales)
+        // 版本号固定用本机当前的格式（3）：包里带的可能是只有用电的旧格式，
+        // 跟着写回去会让整套倍率被当成无效丢弃；水 / 气 / 网速三张表按需补。
+        local["Version"] = 3;
+        foreach (var key in new[] { "Scales", "Water", "Gas", "Network" })
         {
-            if (local["Scales"] is JsonObject localScales)
+            if (!incoming.TryGetPropertyValue(key, out var section) || section is not JsonObject incomingTable)
+                continue;
+
+            if (local[key] is JsonObject localTable)
             {
-                UserDataMerge.MergeObject(localScales, incomingScales);
+                UserDataMerge.MergeObject(localTable, incomingTable);
             }
             else
             {
-                local["Scales"] = incomingScales.DeepClone();
+                local[key] = incomingTable.DeepClone();
             }
         }
         return true;

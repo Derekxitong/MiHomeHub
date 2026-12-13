@@ -21,7 +21,8 @@ public sealed record CityPickItem(
 /// 首页问候区右上角的天气胶囊（点一下可换城市）。
 ///
 /// 数据侧完全复用桌面天气组件那套（<see cref="WeatherData"/>，Open-Meteo 免 key）：
-/// 默认北京，换过的城市记在 <see cref="WeatherCityStore"/>，每 20 分钟自动刷一次。
+/// 默认北京，每个家庭各记一个换过的城市（<see cref="WeatherCityStore"/>），
+/// 切换家庭时天气跟着切过去，每 20 分钟自动刷一次。
 /// 城市选择走「先铺常用城市、点选即换；想找别的就搜一次，搜到候选点一个才换」——
 /// 从不因为输入框里敲了半个城市名就悄悄把首页读数换掉。
 /// </summary>
@@ -32,6 +33,9 @@ public partial class MainViewModel
 
     private WeatherCityStore.City _weatherPlace =
         new(WeatherCityStore.DefaultCity, WeatherCityStore.DefaultLat, WeatherCityStore.DefaultLon);
+
+    /// <summary>当前城市是哪个家庭选的：家庭一换就读那一家自己记的城市。</summary>
+    private string _weatherHomeId = "";
 
     private DispatcherTimer? _weatherTimer;
 
@@ -93,18 +97,56 @@ public partial class MainViewModel
     /// <summary>城市候选列表（常用城市 或 搜索结果，二选一）。</summary>
     public ObservableCollection<CityPickItem> WeatherCities { get; } = new();
 
-    /// <summary>启动时挂上：读上次的城市、铺常用城市、立刻拉一次，然后按时刷新。</summary>
+    /// <summary>启动时挂上：读上次家庭的城市、铺常用城市、立刻拉一次，然后按时刷新。</summary>
     private void InitWeather()
     {
         WeatherData.Log = Log;
-        _weatherPlace = WeatherCityStore.Load();
+        // 启动时家庭列表还没回来，先用上次选中的家庭回填；等 SelectedHome 落定再校正一次
+        _weatherHomeId = SelectedHome?.Id ?? AppSettingsStore.HomeId;
+        _weatherPlace = WeatherCityStore.Load(_weatherHomeId);
         WeatherCity = _weatherPlace.Name;
+        // 第一次在这个家庭下用天气：把它当时显示的城市钉成这家自己的，之后别家换城市不会牵动它
+        if (_weatherHomeId.Length > 0 && !WeatherCityStore.Has(_weatherHomeId))
+            WeatherCityStore.Save(_weatherHomeId, _weatherPlace);
         ShowPopularCities();
 
         _weatherTimer = new DispatcherTimer { Interval = WeatherRefreshInterval };
         _weatherTimer.Tick += (_, _) => _ = RefreshWeatherAsync();
         _weatherTimer.Start();
 
+        _ = RefreshWeatherAsync();
+    }
+
+    /// <summary>
+    /// 切换家庭时把天气也切到这个家庭：每家各记一份城市，没记过就沿用上一次那份。
+    /// 城市真的变了才清读数重拉，避免同名城市来回切也闪一下。
+    /// </summary>
+    private void ApplyWeatherHome(string? homeId)
+    {
+        var key = (homeId ?? "").Trim();
+        if (string.Equals(key, _weatherHomeId, StringComparison.Ordinal)) return;
+        _weatherHomeId = key;
+        if (_weatherTimer is null) return;   // 天气模块还没挂上，启动流程会按 _weatherHomeId 读
+
+        var city = WeatherCityStore.Load(key);
+        // 这个家庭第一次被切到：把兜底城市钉成它自己的，之后别家换城市不会牵动它
+        if (key.Length > 0 && !WeatherCityStore.Has(key)) WeatherCityStore.Save(key, city);
+        var samePlace = Math.Abs(city.Lat - _weatherPlace.Lat) < 0.0001
+                        && Math.Abs(city.Lon - _weatherPlace.Lon) < 0.0001;
+        _weatherPlace = city;
+        WeatherCity = city.Name;
+        if (samePlace) return;
+
+        // 旧读数属于上一个家庭的城市，先清掉，免得「北京的 26°」挂在新家庭名下
+        WeatherHasData = false;
+        WeatherForecast = null;
+        WeatherTempText = "--°";
+        WeatherDescText = "正在获取…";
+        WeatherRangeText = "";
+        WeatherDetailText = "";
+        WeatherData.ClearCache();
+
+        Log($"[天气] 跟随家庭切换：{city.Name}（{WeatherCityStore.CoordText(city)}）");
         _ = RefreshWeatherAsync();
     }
 
@@ -290,7 +332,7 @@ public partial class MainViewModel
 
         _weatherPlace = new WeatherCityStore.City(item.Name, item.Lat, item.Lon);
         WeatherCity = item.Name;
-        WeatherCityStore.Save(_weatherPlace);
+        WeatherCityStore.Save(_weatherHomeId, _weatherPlace);
 
         // 旧读数属于上一个城市，先清掉，免得「北京的 26°」挂在广州名下
         WeatherHasData = false;

@@ -1,4 +1,4 @@
-<Styles
+﻿<Styles
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ani="clr-namespace:Avalonia.Animation.Easings;assembly=Avalonia.Base"
@@ -98,6 +98,19 @@
             <Setter Property="Foreground" Value="{DynamicResource AmberTextBrush}"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
+        <!-- 投影要画到按钮轮廓外：Button 默认会把自己的子内容裁在边界内，这里显式关掉 -->
+        <Style Selector="Button.BtnGhost">
+            <Setter Property="ClipToBounds" Value="False"/>
+        </Style>
+        <Style Selector="Button.PlayerIc">
+            <Setter Property="ClipToBounds" Value="False"/>
+        </Style>
+        <Style Selector="Button.IconDisc">
+            <Setter Property="ClipToBounds" Value="False"/>
+        </Style>
+        <Style Selector="Button.IconPill">
+            <Setter Property="ClipToBounds" Value="False"/>
+        </Style>
         <Style Selector="Border.Card">
             <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
             <Setter Property="CornerRadius" Value="{StaticResource R}"/>
@@ -152,7 +165,10 @@
         <Style Selector="Button.BtnPrimary:disabled /template/ Border#Bd">
             <Setter Property="Opacity" Value="0.45"/>
         </Style>
+        <!-- 次要按钮（取消 / 更多 / 关于页那排外链）：浅色下是白底胶囊 + 一层淡投影（不描边），
+             深色下仍是原来的半透灰底、无描边无投影；按下时底色压一档、投影收起 = 按进去一下 -->
         <Style Selector="Button.BtnGhost">
+            <Setter Property="ClipToBounds" Value="False"/>
             <Setter Property="Height" Value="34"/>
             <Setter Property="Padding" Value="16,0"/>
             <Setter Property="FontSize" Value="13"/>
@@ -160,8 +176,11 @@
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <ControlTemplate>
-                    <Border Name="Bd" CornerRadius="10"
+                    <Border Name="Bd" CornerRadius="17"
                             Background="{DynamicResource GhostBtnBrush}"
+                            BorderBrush="{DynamicResource RaisedBtnLineBrush}"
+                            BorderThickness="1"
+                            BoxShadow="{DynamicResource RaisedBtnShadow}"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter Name="Cp" Content="{TemplateBinding Content}"
                                           TextBlock.Foreground="{DynamicResource Text2Brush}"
@@ -170,8 +189,25 @@
                 </ControlTemplate>
             </Setter>
         </Style>
+        <Style Selector="Button.BtnGhost /template/ Border#Bd">
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.16"/>
+                    <BrushTransition Property="BorderBrush" Duration="0:0:0.16"/>
+                </Transitions>
+            </Setter>
+        </Style>
         <Style Selector="Button.BtnGhost:pointerover /template/ Border#Bd">
             <Setter Property="Background" Value="{DynamicResource GhostBtnHoverBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnHoverLineBrush}"/>
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadowHover}"/>
+        </Style>
+        <Style Selector="Button.BtnGhost:pressed /template/ Border#Bd">
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnPressBrush}"/>
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadowPress}"/>
+        </Style>
+        <Style Selector="Button.BtnGhost:disabled /template/ Border#Bd">
+            <Setter Property="Opacity" Value="0.5"/>
         </Style>
         <Style Selector="Button.BtnGhost:pointerover /template/ ContentPresenter#Cp">
             <Setter Property="TextBlock.Foreground" Value="{DynamicResource TextBrush}"/>
@@ -376,11 +412,12 @@
         <Style Selector="Button.ThemeBtn:pointerover">
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
         </Style>
-        <!-- 圆形图标钮：底色 SurfaceBrush 是分主题的一层轻微抬升（暗底加白、亮底加深），
+        <!-- 圆形图标钮：静止态走抬升底（浅色白底 + 细边 + 投影，深色是半透白一档），
              悬停改用同色覆盖层淡入 —— 不能直接对 Background 做颜色过渡：
-             SurfaceBrush 是 5% 白、HoverBrush 是实心色，逐通道插值会在中途冲出一层浅灰，
-             就是悬停那一下「闪一下」。覆盖层色始终是 HoverBrush，只有透明度在动 -->
+             两层底亮度差太大，逐通道插值会在中途冲出一层浅灰，就是悬停那一下「闪一下」。
+             覆盖层色始终是 HoverBrush，只有透明度在动 -->
         <Style Selector="Button.IconDisc">
+            <Setter Property="ClipToBounds" Value="False"/>
             <Setter Property="Width" Value="34"/>
             <Setter Property="Height" Value="34"/>
             <Setter Property="Padding" Value="0"/>
@@ -388,9 +425,13 @@
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <ControlTemplate>
-                    <Border Name="Bd" CornerRadius="17" Background="{DynamicResource SurfaceBrush}">
+                    <Border Name="Bd" CornerRadius="17"
+                            Background="{DynamicResource RaisedBtnBrush}"
+                            BorderBrush="{DynamicResource RaisedBtnLineBrush}"
+                            BorderThickness="1"
+                            BoxShadow="{DynamicResource RaisedBtnShadow}">
                         <Panel>
-                            <Border Name="Hov" CornerRadius="17" Background="{DynamicResource HoverBrush}"
+                            <Border Name="Hov" CornerRadius="16" Background="{DynamicResource HoverBrush}"
                                     Opacity="0" IsHitTestVisible="False"/>
                             <ContentPresenter Content="{TemplateBinding Content}"
                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -409,20 +450,32 @@
         <Style Selector="Button.IconDisc:pointerover /template/ Border#Hov">
             <Setter Property="Opacity" Value="1"/>
         </Style>
+        <Style Selector="Button.IconDisc:pointerover /template/ Border#Bd">
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnHoverLineBrush}"/>
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadowHover}"/>
+        </Style>
+        <Style Selector="Button.IconDisc:pressed /template/ Border#Bd">
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadowPress}"/>
+        </Style>
         <Style Selector="Button.IconDisc:pointerover">
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
         </Style>
         <!-- 胶囊图标+文字钮：底与悬停同 IconDisc，横向按内距撑开，圆角取半高成胶囊 -->
         <Style Selector="Button.IconPill">
+            <Setter Property="ClipToBounds" Value="False"/>
             <Setter Property="Height" Value="26"/>
             <Setter Property="Padding" Value="9,0"/>
             <Setter Property="Foreground" Value="{DynamicResource Text2Brush}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <ControlTemplate>
-                    <Border Name="Bd" CornerRadius="13" Background="{DynamicResource SurfaceBrush}">
+                    <Border Name="Bd" CornerRadius="13"
+                            Background="{DynamicResource RaisedBtnBrush}"
+                            BorderBrush="{DynamicResource RaisedBtnLineBrush}"
+                            BorderThickness="1"
+                            BoxShadow="{DynamicResource RaisedBtnShadow}">
                         <Panel>
-                            <Border Name="Hov" CornerRadius="13" Background="{DynamicResource HoverBrush}"
+                            <Border Name="Hov" CornerRadius="12" Background="{DynamicResource HoverBrush}"
                                     Opacity="0" IsHitTestVisible="False"/>
                             <ContentPresenter Content="{TemplateBinding Content}"
                                               Margin="{TemplateBinding Padding}"
@@ -441,6 +494,13 @@
         </Style>
         <Style Selector="Button.IconPill:pointerover /template/ Border#Hov">
             <Setter Property="Opacity" Value="1"/>
+        </Style>
+        <Style Selector="Button.IconPill:pointerover /template/ Border#Bd">
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnHoverLineBrush}"/>
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadowHover}"/>
+        </Style>
+        <Style Selector="Button.IconPill:pressed /template/ Border#Bd">
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadowPress}"/>
         </Style>
         <Style Selector="Button.IconPill:pointerover">
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
@@ -834,8 +894,7 @@
                 </Transitions>
             </Setter>
         </Style>
-        <!-- 卡片悬停不再移动电源键：「更多」已改为浮在左侧设备图标上，右列保持原位，
-             开关随手感不变（标签页 / 桌面分区共用这一档） -->
+        <!-- 卡片悬停不移动电源键：右列保持原位，开关随手感不变（标签页 / 桌面分区共用这一档） -->
         <Style Selector="ctl|DevicePowerButton.Power:pointerover /template/ Border#Disc">
             <Setter Property="Opacity" Value="0.85"/>
         </Style>
@@ -1115,29 +1174,42 @@
         </Style>
         <!-- ======== 芯片筛选条（§8.12） ======== -->
         <Style Selector="ToggleButton.Chip">
+            <Setter Property="ClipToBounds" Value="False"/>
             <Setter Property="Height" Value="32"/>
             <Setter Property="Padding" Value="14,0"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="Normal"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Template">
                 <ControlTemplate>
-                    <Border Name="Bd" CornerRadius="20" Background="{TemplateBinding Background}"
+                    <Border Name="Bd" CornerRadius="16" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            BoxShadow="{DynamicResource RaisedBtnShadow}"
                             Padding="{TemplateBinding Padding}">
                         <TextBlock Name="Lb" Text="{TemplateBinding Content}" VerticalAlignment="Center"
                                    Foreground="{TemplateBinding Foreground}"/>
                     </Border>
                 </ControlTemplate>
             </Setter>
-            <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnLineBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource Text2Brush}"/>
         </Style>
+        <Style Selector="ToggleButton.Chip:pointerover /template/ Border#Bd">
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnHoverBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnHoverLineBrush}"/>
+        </Style>
         <Style Selector="ToggleButton.Chip:pointerover">
-            <Setter Property="Background" Value="{DynamicResource Card2Brush}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
         </Style>
-        <Style Selector="ToggleButton.Chip:checked">
+        <Style Selector="ToggleButton.Chip:checked /template/ Border#Bd">
             <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentSoftBrush}"/>
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadowPress}"/>
+        </Style>
+        <Style Selector="ToggleButton.Chip:checked">
             <Setter Property="Foreground" Value="{DynamicResource WarmTextBrush}"/>
             <Setter Property="FontWeight" Value="Normal"/>
         </Style>
@@ -1145,7 +1217,9 @@
         <Style Selector="ctl|DeviceCardButton.DevCard">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
+            <!-- 撑满格子高度：同一排里有一张卡因名称折行变高时，整排卡片一起拉齐，
+                 不会出现同排一张高一张矮、上下错开一截 -->
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="RenderTransform" Value="translate(0px,0px)"/>
             <Setter Property="Transitions">
@@ -1164,11 +1238,11 @@
                     <!-- Margin 由样式提供（默认 8，给投影留绘制空间：投影被控件边界裁切时才会出现硬边缺口）；
                          桌面分区内卡片不投影，局部样式把它收到 4，故此处不能再写本地值（本地值会压过样式 setter） -->
                     <Panel>
-                        <!-- 卡面统一 80 高：读数标签换行时卡片不再跟着长高，
-                             同一宫格里一张高一张矮、行间空档忽大忽小的问题一起消失。
-                             比原来的 74 只高一点，和场景大卡同高；两项读数正好铺满，
-                             再多一项也只是挤进内距，卡片本身不撑开 -->
-                        <Border Name="Card" Height="80" CornerRadius="16" Padding="15,13"
+                        <!-- 卡面高度底线 80：名称一行放得下就还是 80，同一宫格里高矮一致；
+                             长名称折成第二行（角标跟着最后一行排）时才按内容往下长一点，
+                             不再把名字截成省略号。因为角标优先贴着名称第二行行尾排，
+                             多数长名字仍能停在 80，只有读数标签也一起挤的时候才多长几像素 -->
+                        <Border Name="Card" MinHeight="80" CornerRadius="16" Padding="15,13"
                                 ClipToBounds="True">
                             <Panel>
                                 <!-- 开启态的淡主色底：从左上角铺一点主色、往右下淡掉。
@@ -1342,22 +1416,17 @@
         <Style Selector="ctl|DeviceCardButton.DevCard:pressed">
             <Setter Property="RenderTransform" Value="translate(0px,-1px) scale(0.99)"/>
         </Style>
-        <!-- 离线设备卡：IsEnabled 绑 IsOnline，整卡停用后按这里的观感收尾——
-             压暗到与抽屉控制卡同档（0.5），光标回到箭头，悬停抬起、底部光晕统统失效 -->
-        <Style Selector="ctl|DeviceCardButton.DevCard:disabled">
+        <!-- 离线设备卡：压暗到与抽屉控制卡同档（0.5），但整卡仍可点开详情看状态——
+             能看不能控：电源键照旧不画（ShowCardPower 绑 IsOnline），控制项在详情里各自停用。
+             悬停抬起与底部光晕仍收着：卡是「只读」，不摆出可以拨动的样子 -->
+        <Style Selector="ctl|DeviceCardButton.DevCard.offline">
             <Setter Property="Opacity" Value="0.5"/>
-            <Setter Property="Cursor" Value="Arrow"/>
         </Style>
-        <Style Selector="ctl|DeviceCardButton.DevCard:disabled:pointerover">
+        <Style Selector="ctl|DeviceCardButton.DevCard.offline:pointerover">
             <Setter Property="RenderTransform" Value="translate(0px,0px)"/>
         </Style>
-        <Style Selector="ctl|DeviceCardButton.DevCard:disabled /template/ Border#Glow">
+        <Style Selector="ctl|DeviceCardButton.DevCard.offline /template/ Border#Glow">
             <Setter Property="Opacity" Value="0"/>
-        </Style>
-        <!-- 卡内的电源键跟着整卡一起压暗，不再叠自己的 :disabled 0.4，
-             否则 0.5×0.4 会淡到几乎看不见 -->
-        <Style Selector="ctl|DeviceCardButton.DevCard:disabled ctl|DevicePowerButton.Power">
-            <Setter Property="Opacity" Value="1"/>
         </Style>
         <!-- 设备图标：只画矢量图标本身，不垫底板 -->
         <Style Selector="Border.DevIc">
@@ -1537,16 +1606,34 @@
             <Setter Property="TextDecorations" Value="Strikethrough"/>
         </Style>
 
+        <!-- 声音键悬停：喇叭主体是填充色、扩散声波才吃描边。
+             这里 Fill / Stroke / 文字三处一起换，别让悬停只亮半截 -->
+        <Style Selector="Button:pointerover Panel.SndIc.SndOn Path">
+            <Setter Property="Fill" Value="{DynamicResource SndOnHoverBrush}"/>
+            <Setter Property="Stroke" Value="{DynamicResource SndOnHoverBrush}"/>
+        </Style>
+        <Style Selector="Button:pointerover Panel.SndIc.SndOff Path">
+            <Setter Property="Fill" Value="{DynamicResource SndOffHoverBrush}"/>
+            <Setter Property="Stroke" Value="{DynamicResource SndOffHoverBrush}"/>
+        </Style>
+        <Style Selector="Button:pointerover TextBlock.SndText.SndOn">
+            <Setter Property="Foreground" Value="{DynamicResource SndOnHoverBrush}"/>
+        </Style>
+        <Style Selector="Button:pointerover TextBlock.SndText.SndOff">
+            <Setter Property="Foreground" Value="{DynamicResource SndOffHoverBrush}"/>
+        </Style>
+
         <!-- ======== 独立画面窗顶栏：胶囊键与最小化 / 最大化 / 关闭键。
              两处都自带控模板 —— 用 Fluent 默认模板时，hover 会由主题铺一层偏白的底，
              在深色窗头上看着就是「闪一下白」；这里自己画 Border#Bd，hover 只加一层很淡的白 ======== -->
         <Style Selector="Button.PlayerIc">
+            <Setter Property="ClipToBounds" Value="False"/>
             <Setter Property="Height" Value="30"/>
             <Setter Property="Padding" Value="9,0"/>
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="Background" Value="{DynamicResource Surface4Brush}"/>
+            <Setter Property="CornerRadius" Value="15"/>
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource PlayerIcFgBrush}"/>
-            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnLineBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -1558,6 +1645,7 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
+                            BoxShadow="{DynamicResource RaisedBtnShadow}"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter Content="{TemplateBinding Content}"
                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -1574,15 +1662,22 @@
             </Setter>
         </Style>
         <Style Selector="Button.PlayerIc:pointerover /template/ Border#Bd">
-            <Setter Property="Background" Value="{DynamicResource Surface5Brush}"/>
-            <Setter Property="BorderBrush" Value="#1FFFFFFF"/>
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnHoverBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnHoverLineBrush}"/>
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadowHover}"/>
+        </Style>
+        <Style Selector="Button.PlayerIc:pressed /template/ Border#Bd">
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnPressBrush}"/>
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadowPress}"/>
         </Style>
         <Style Selector="Button.PlayerIc:disabled /template/ Border#Bd">
-            <Setter Property="Background" Value="{DynamicResource Surface4Brush}"/>
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnBrush}"/>
             <Setter Property="Opacity" Value="0.55"/>
         </Style>
-        <Style Selector="Button.PlayerIc:pointerover Path">
-            <Setter Property="Stroke" Value="{DynamicResource TextBrush}"/>
+        <!-- 悬停只换按钮的前景色，图标（绑在 $parent[Button].Foreground 上）和文字一起亮；
+             以前这里单独改 Path 的 Stroke，把声音键的填充色撇下了 -->
+        <Style Selector="Button.PlayerIc:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
         </Style>
 
         <Style Selector="Button.PlayerClose">
@@ -1823,21 +1918,22 @@
             <Setter Property="CornerRadius" Value="8"/>
         </Style>
 
-        <!-- ======== 下拉框：与输入框同一套底色 / 描边语言 ======== -->
+        <!-- ======== 下拉框：和按钮同一套「白底胶囊 + 淡边 + 淡投影」 ======== -->
         <Style Selector="ComboBox">
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
-            <Setter Property="Background" Value="{DynamicResource Surface4Brush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnLineBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="CornerRadius" Value="16"/>
             <Setter Property="Padding" Value="12,0,10,0"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="MinHeight" Value="32"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
         <Style Selector="ComboBox /template/ Border#Background">
-            <Setter Property="Background" Value="{DynamicResource Surface4Brush}"/>
-            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnBrush}"/>
+            <Setter Property="CornerRadius" Value="16"/>
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadow}"/>
             <Setter Property="Transitions">
                 <Transitions>
                     <BrushTransition Property="Background" Duration="0:0:0.16"/>
@@ -1845,9 +1941,9 @@
             </Setter>
         </Style>
         <Style Selector="ComboBox /template/ Border#BorderElement">
-            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnLineBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="CornerRadius" Value="16"/>
             <Setter Property="Transitions">
                 <Transitions>
                     <BrushTransition Property="BorderBrush" Duration="0:0:0.16"/>
@@ -1855,10 +1951,11 @@
             </Setter>
         </Style>
         <Style Selector="ComboBox:pointerover /template/ Border#Background">
-            <Setter Property="Background" Value="{DynamicResource Surface5Brush}"/>
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnHoverBrush}"/>
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadowHover}"/>
         </Style>
         <Style Selector="ComboBox:pointerover /template/ Border#BorderElement">
-            <Setter Property="BorderBrush" Value="{DynamicResource LineStrongBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnHoverLineBrush}"/>
         </Style>
         <Style Selector="ComboBox:focus /template/ Border#BorderElement">
             <!-- 聚焦与输入框共用同一支主色描边，表单里点哪一项都是同一圈紫 -->
@@ -1980,87 +2077,12 @@
         </Style>
         <!-- 静止色用模板本地值（ScrollBarThumbFill），悬停/拖动色走主题的
              ScrollBarThumbFillPointerOver/Pressed，已在主题字典里按明暗配好 -->
-        <!-- ======== 设备卡「更多」按钮 ======== -->
-        <!-- 平时完全隐形且不参与命中，整卡悬停才浮现（透明度过渡）；
-             点击行为由 Controls/MenuOpener 附加属性接管：打开与右键同一份菜单。
-             菜单本体（外壳 + 菜单项主题）直接内联在 Templates.axaml 的设备卡模板里，
-             不依赖样式匹配 —— 弹出层的样式应用时机不可控，本地值最稳。 -->
-        <!-- 「更多」：48×48 点击热区，与设备图标同尺寸；可见内容是一枚铺满热区的圆角方底 + 三个点。
-             默认隐藏 + 上浮 3px，卡片悬停时渐显下滑浮现、移开时渐隐回升。
-             Avalonia 的 Transitions 是双向共用一条设置（没有分方向时长），0.22s 是按
-             「渐变看得出来、又不拖手」定的档：太短（0.12s 左右）在深色卡上几乎读成瞬现。 -->
-        <Style Selector="ctl|DeviceMoreButton.MoreBtn">
-            <Setter Property="Width" Value="48"/>
-            <Setter Property="Height" Value="48"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Focusable" Value="False"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Opacity" Value="0"/>
-            <Setter Property="IsHitTestVisible" Value="False"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
-            <!-- 保留原 Fluent ContentPresenter 的结构及命名，只不加载无关的按钮主题状态。 -->
-            <Setter Property="Template">
-                <ControlTemplate>
-                    <ContentPresenter Name="PART_ContentPresenter"
-                                      Background="{TemplateBinding Background}"
-                                      BorderBrush="{TemplateBinding BorderBrush}"
-                                      BorderThickness="{TemplateBinding BorderThickness}"
-                                      CornerRadius="{TemplateBinding CornerRadius}"
-                                      Content="{TemplateBinding Content}"
-                                      ContentTemplate="{TemplateBinding ContentTemplate}"
-                                      Padding="{TemplateBinding Padding}"
-                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                      VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                                      RecognizesAccessKey="True" />
-                </ControlTemplate>
-            </Setter>
-            <Setter Property="RenderTransform" Value="translate(0px,-3px)"/>
-            <Setter Property="Transitions">
-                <Transitions>
-                    <DoubleTransition Property="Opacity" Duration="0:0:0.22">
-                        <DoubleTransition.Easing>
-                            <ani:CubicEaseOut/>
-                        </DoubleTransition.Easing>
-                    </DoubleTransition>
-                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.24">
-                        <TransformOperationsTransition.Easing>
-                            <ani:CubicEaseOut/>
-                        </TransformOperationsTransition.Easing>
-                    </TransformOperationsTransition>
-                </Transitions>
-            </Setter>
-        </Style>
-        <Style Selector="ctl|DeviceCardButton.DevCard:pointerover ctl|DeviceMoreButton.MoreBtn">
-            <Setter Property="Opacity" Value="1"/>
-            <Setter Property="IsHitTestVisible" Value="True"/>
-            <Setter Property="RenderTransform" Value="translate(0px,0px)"/>
-        </Style>
-        <Style Selector="ctl|DeviceMoreButton.MoreBtn:pointerover">
-            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
-        </Style>
-        <!-- 容器：48×48 与点击热区同大，只负责把三个点居中；不铺底色、不描边，
-             悬停 / 按下都保持透明，画面上只留菜单图标本身；底下的设备图标照常保留显示。 -->
-        <Style Selector="ctl|DeviceMoreButton.MoreBtn Border.MoreBtnPill">
-            <Setter Property="Width" Value="48"/>
-            <Setter Property="Height" Value="48"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="CornerRadius" Value="14"/>
-            <Setter Property="Padding" Value="0"/>
-        </Style>
-        <Style Selector="ctl|DeviceMoreButton.MoreBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="Transparent"/>
-        </Style>
-        <Style Selector="ctl|DeviceMoreButton.MoreBtn:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="Transparent"/>
-        </Style>
 
         <!-- ======== 弹窗基类 DialogPopup：遮罩 + 居中卡片 + 标题栏 + 可滚动正文 ======== -->
-        <!-- 卡片四周 1px DialogLineBrush 浅描边：暗色下是极淡的白、浅色下是极淡的蓝黑，只负责把卡片从背景里分出来 -->
+        <!-- 卡片四周 1px 描边用 WindowLineBrush：和主窗口卡片是同一条「窗口边」，别处不再另配一档颜色 -->
         <Style Selector="Border.DialogCard">
             <Setter Property="Background" Value="{DynamicResource DrawerBgBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource DialogLineBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource WindowLineBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="24"/>
             <!-- 投影这里不能开 ClipToBounds：Avalonia 的 BoxShadow 画在控件自己的绘制上下文里，
@@ -2158,13 +2180,14 @@
         <!-- ======== 触发条件编辑器（弹窗）：取值片 + 可折叠的筛选行 ======== -->
         <!-- 取值片：胶囊按钮，选中态走品牌实心底 + 白字（与下拉选中同族） -->
         <Style Selector="Button.Chip">
+            <Setter Property="ClipToBounds" Value="False" />
             <Setter Property="Height" Value="28" />
             <Setter Property="Padding" Value="12,0" />
             <Setter Property="Margin" Value="0,0,6,6" />
             <Setter Property="FontSize" Value="11.5" />
             <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="Background" Value="{DynamicResource Surface4Brush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnLineBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Foreground" Value="{DynamicResource Text2Brush}" />
             <Setter Property="Cursor" Value="Hand" />
@@ -2175,6 +2198,7 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
+                            BoxShadow="{DynamicResource RaisedBtnShadow}"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter Content="{TemplateBinding Content}"
                                           TextBlock.Foreground="{TemplateBinding Foreground}"
@@ -2185,12 +2209,18 @@
             </Setter>
         </Style>
         <Style Selector="Button.Chip:pointerover /template/ Border#Bd">
-            <Setter Property="Background" Value="{DynamicResource Surface5Brush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource LineStrongBrush}" />
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnHoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnHoverLineBrush}" />
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadowHover}" />
+        </Style>
+        <Style Selector="Button.Chip:pressed /template/ Border#Bd">
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnPressBrush}" />
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadowPress}" />
         </Style>
         <Style Selector="Button.Chip.on /template/ Border#Bd">
             <Setter Property="Background" Value="{DynamicResource SelBgBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource SelBgBrush}" />
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadowPress}" />
         </Style>
         <Style Selector="Button.Chip.on">
             <Setter Property="Foreground" Value="{DynamicResource SelTextBrush}" />
@@ -2296,12 +2326,14 @@
         <!-- 智能页的场景卡直接套设备卡的壳（ctl|DeviceCardButton.DevCard），
              外观 / 悬停 / 按下全部共用（页头提示已改为纯文字，原来的 HintChip 胶囊样式删除）。 -->
 
-        <!-- ======== 顶部 Tab 导航：设置页纯文字，智能页可放图标与计数 ======== -->
+        <!-- ======== 顶部 Tab 导航：设置页纯文字，智能页可放图标与计数 ========
+             轨道本身也按「白底 + 淡边 + 淡投影」处理，和页面里其他可点的块一致；圆角取半高成胶囊 -->
         <Style Selector="Border.TabBar">
-            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource TabBarLineBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="CornerRadius" Value="21"/>
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadow}"/>
             <Setter Property="Padding" Value="4"/>
             <Setter Property="HorizontalAlignment" Value="Left"/>
         </Style>
@@ -2309,7 +2341,7 @@
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource Text2Brush}"/>
             <Setter Property="Padding" Value="16,8"/>
-            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="CornerRadius" Value="17"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="Normal"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -2317,9 +2349,9 @@
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
                 <ControlTemplate>
-                    <Border Name="Bd" CornerRadius="9" Background="Transparent">
+                    <Border Name="Bd" CornerRadius="17" Background="Transparent">
                         <Panel>
-                            <Border Name="Hov" CornerRadius="9" Opacity="0"
+                            <Border Name="Hov" CornerRadius="17" Opacity="0"
                                     Background="{DynamicResource HoverBrush}">
                                 <Border.Transitions>
                                     <Transitions>
@@ -2352,7 +2384,7 @@
         </Style>
         <Style Selector="Border.TabSlider">
             <Setter Property="Background" Value="{DynamicResource PrimaryBtnBrush}"/>
-            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="CornerRadius" Value="17"/>
         </Style>
         <Style Selector="Border.TabSlider.ready">
             <Setter Property="Transitions">

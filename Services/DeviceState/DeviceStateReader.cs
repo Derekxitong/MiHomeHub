@@ -53,8 +53,9 @@ public static class DeviceStateReader
             }
 
             // 窗帘开合度：手机 / 遥控器拉开、合上后，本机卡片也要跟着亮灭。
-            // 位置属性按规格解析，没有位置能力的型号自然跳过
-            if (CurtainPositionKey(d) is { } curtainKey) Add((did, curtainKey.Siid, curtainKey.Piid));
+            // 位置属性按规格解析，没有位置能力的型号自然跳过；
+            // 多电机窗帘（左右分控 / 前后双排）每条分控的位置都要读，整体才能跟着动。
+            foreach (var (siid, piid) in CurtainPositionKeys(d)) Add((did, siid, piid));
 
             // 外显字段里近实时的那部分（功率/电压/电流等）每拍都读，卡片读数才跟得上
             foreach (var p in CardMetricsCatalog.FastProps(d)) Add((did, p.Siid, p.Piid));
@@ -161,12 +162,33 @@ public static class DeviceStateReader
         return siid > 0 && piid > 0 ? (siid, piid) : null;
     }
 
+    /// <summary>
+    /// 每一拍要读的窗帘位置键：多电机窗帘是总控 + 每条分控各一个位置；
+    /// 单机退回 <see cref="CurtainPositionKey"/> 的同一个键。
+    /// </summary>
+    public static IEnumerable<(int Siid, int Piid)> CurtainPositionKeys(MijiaDevice device)
+    {
+        if (device.CurtainSchema is { IsMultiMotor: true } schema)
+        {
+            foreach (var ch in schema.Channels)
+                if (ch.HasPosition && ch.PositionSiid > 0 && ch.PositionPiid > 0)
+                    yield return (ch.PositionSiid, ch.PositionPiid);
+            yield break;
+        }
+        if (CurtainPositionKey(device) is { } key) yield return key;
+        // 一机多扇窗（易慧家系统窗的 a / b 两路）：每扇的位置都要读，整机开度按它们平均
+        if (device.CurtainSchema is { } single)
+            foreach (var r in single.ExtraPositions)
+                if (r.Siid > 0 && r.Piid > 0)
+                    yield return (r.Siid, r.Piid);
+    }
+
     /// <summary>用水设备每次轮询要读的属性：水表、流量、水温、工作状态，净水器再加 TDS。</summary>
     public static IEnumerable<SpecPropertyDef> WaterProps(DeviceSpec spec, MijiaDevice d)
     {
         var isPurifier = d.CategoryName == "water-purifier";
         var names = isPurifier
-            ? new[] { "cumu-flow-out", "accumulated-pure-water-output", "ro-flow-total", "tds-out", "tds-in", "temperature" }
+            ? new[] { "cumu-flow-out", "accumulated-pure-water-output", "ro-flow-total", "pure-water-output", "tds-out", "tds-in", "temperature" }
             : new[]
             {
                 "water-level", "single-water", "single-gas", "water-consumption", "gas-consumption",

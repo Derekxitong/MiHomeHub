@@ -20,6 +20,9 @@ namespace MiHomeHub.Services;
 /// 同一个摄像头在哪儿点「放大」都回到同一扇已开的窗，不会重复解一路。
 /// </para>
 /// </summary>
+/// <summary>告警迷你窗里那两行字（顶上名字 / 底上时间与事件）和「查看详情」的去处。</summary>
+public sealed record CameraAlertNotice(string Head, string Body, Action? Detail);
+
 public static class CameraPlayerHost
 {
     private static readonly Dictionary<string, CameraPlayerWindow> Windows = new(StringComparer.Ordinal);
@@ -36,8 +39,10 @@ public static class CameraPlayerHost
     /// 调用方负责把自己那边的小画面停掉，避免同一个摄像头解两路。
     /// <paramref name="startMuted"/> 为空时按全局「打开时静音」；从监控大屏放大时传这一格当前的状态。
     /// <paramref name="secondLens"/> 从大屏「镜头 2」那格放大时传 true：窗里就播第二颗镜头。
+    /// <paramref name="alert"/> 非空时按告警迷你窗开：小尺寸、只留画面 + 一行事件 + 查看详情。
     /// </summary>
-    public static void Open(MainViewModel main, MijiaDevice device, bool? startMuted = null, bool secondLens = false)
+    public static void Open(MainViewModel main, MijiaDevice device, bool? startMuted = null, bool secondLens = false,
+        CameraAlertNotice? alert = null)
     {
         if (string.IsNullOrEmpty(device.Did)) return;
 
@@ -46,7 +51,7 @@ public static class CameraPlayerHost
         if (Windows.TryGetValue(device.Did, out var existing))
         {
             if (existing.DataContext is CameraPlayerVm existingVm && existingVm.IsReview) existingVm.ShowLive();
-            existing.ShowCentered();
+            if (alert != null) existing.BringToFront(); else existing.ShowCentered();
             return;
         }
 
@@ -67,8 +72,9 @@ public static class CameraPlayerHost
             Changed?.Invoke();
         };
 
-        // 开第二扇往后错一点落位，多开的窗不会正好叠死在同一处
-        window.ShowCentered((Windows.Count - 1) * 28);
+        // 开第二扇往后错一点落位，多开的窗不会正好叠死在同一处；告警弹的迷你窗按设置落角
+        if (alert != null) window.ShowAlert(alert);
+        else window.ShowCentered((Windows.Count - 1) * 28);
         // 先把「让位」通知出去（详情 / 桌面卡停掉自己那一路），窗再开始取流，同一台只解一路
         Changed?.Invoke();
         _ = vm.StartCameraLive();
@@ -109,6 +115,21 @@ public static class CameraPlayerHost
         player.EnterReview(mode, focusEvent);
         window.ShowCentered((Windows.Count - 1) * 28);
         Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// 设置里改了告警小窗的屏幕 / 角落 / 边距：桌面上已经开着的告警小窗全部当场挪过去，
+    /// 不用等下一次告警。所有窗读同一份设置，落点自然一致。
+    /// </summary>
+    public static void ApplyAlertPlacement()
+    {
+        if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(ApplyAlertPlacement);
+            return;
+        }
+
+        foreach (var window in Windows.Values) window.ApplyAlertPlacement();
     }
 
     /// <summary>按设备关窗。</summary>

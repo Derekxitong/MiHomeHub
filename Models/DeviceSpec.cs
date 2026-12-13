@@ -57,6 +57,12 @@ public sealed class SpecPropertyDef
     public required string ServiceName { get; init; }
     public required string ServiceDesc { get; init; }
 
+    /// <summary>
+    /// 规格自己给的服务名原文（如净水器的「复合滤芯 PPC」「RO400G反渗透滤芯」）：
+    /// 一机多芯时属性描述全一样，只有它分得清是哪一支。
+    /// </summary>
+    public string ServiceLabel { get; init; } = "";
+
     /// <summary>bool / int / uint8 / uint16 / uint32 / float / string …</summary>
     public required string Format { get; init; }
 
@@ -316,9 +322,12 @@ public sealed class DeviceSpec
     /// <summary>
     /// 净水器累计制水量：老机型叫 cumu-flow-out（按毫升上报），较新的型号叫
     /// accumulated-pure-water-output（规格里多按升，个别按毫升），RO 机型还有 ro-flow-total（升）。
+    /// 2024 年后的机型（如 1200G Pro / n1200g / q1200）改用 water-use-details 服务里的
+    /// pure-water-output（按毫升上报），不认这个名字整台净水器就被当成没有水表。
     /// </summary>
     public SpecPropertyDef? CumuOutProp =>
-        FindProp("cumu-flow-out") ?? FindProp("accumulated-pure-water-output") ?? FindProp("ro-flow-total");
+        FindProp("cumu-flow-out") ?? FindProp("accumulated-pure-water-output")
+        ?? FindProp("ro-flow-total") ?? FindProp("pure-water-output");
 
     /// <summary>多键开关的每一路可写 on；无线按键/遥控器没有可写 on，结果为空。</summary>
     public List<SpecPropertyDef> OnChannels =>

@@ -60,6 +60,8 @@ public partial class CameraCloudWindow : Window
     private void UpdateMaxGlyph()
     {
         var maximized = WindowState == WindowState.Maximized;
+        // 最大化铺满工作区时最外圈那 1px 自绘描边要收掉，否则屏幕边上会多一条线
+        if (WinFrame is not null) WinFrame.IsVisible = !maximized;
         if (MaxGlyph is not null)
         {
             MaxGlyph.Data = Avalonia.Media.Geometry.Parse(maximized ? RestoreData : MaxData);

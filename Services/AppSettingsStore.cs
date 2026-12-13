@@ -185,12 +185,52 @@ public static class AppSettingsStore
     public static bool CameraMuteOnOpen { get; private set; } = true;
     /// <summary>摄像头云端告警事件来了弹提示；默认开，用户可自己关。</summary>
     public static bool CameraEventAlerts { get; private set; } = true;
-    /// <summary>右下角提示的消失方式：true = 5 秒自动消失；false = 常驻直到手动点 × 关闭。</summary>
-    public static bool ToastAutoDismiss { get; private set; } = true;
+    /// <summary>
+    /// 右下角提示几秒后自动消失：0 = 常驻到手动点 × 关闭，&gt;0 = 秒数，
+    /// <see cref="DismissCustom"/> = 用 <see cref="ToastDismissCustomSeconds"/>；默认 5 秒。
+    /// </summary>
+    public static int ToastDismissSeconds { get; private set; } = 5;
+
+    /// <summary>消失方式里的「自定义」档：秒数存在 <see cref="ToastDismissCustomSeconds"/>。</summary>
+    public const int DismissCustom = -1;
+
+    /// <summary>「自定义」档的秒数，1～3600，默认 15 秒。</summary>
+    public static int ToastDismissCustomSeconds { get; private set; } = 15;
+
+    /// <summary>当前真正生效的自动消失秒数：0 = 不自动消失。</summary>
+    public static int EffectiveToastDismissSeconds =>
+        ToastDismissSeconds == DismissCustom ? ToastDismissCustomSeconds : Math.Max(0, ToastDismissSeconds);
     /// <summary>右下角提示最多同时叠几张，默认 5；超过上限先挤掉最上面那张。</summary>
     public static int ToastStackLimit { get; private set; } = 5;
-    /// <summary>摄像头告警提示的消失方式独立设置：-1 跟随全局 / 0 常驻 / 1 五秒消失；默认常驻不自动关闭。</summary>
+    /// <summary>启动加载完设备后，有掉线设备就弹一条提示；默认开，点提示直接看离线清单。</summary>
+    public static bool OfflineReminderOnStart { get; private set; } = true;
+    /// <summary>
+    /// 已经在启动提示里报过的离线设备 did：同一台一直离线，下次启动不再重复弹；
+    /// 重新连上后从这里摘掉，之后再掉线还算新掉线。
+    /// </summary>
+    public static string[] OfflineNotifiedDids { get; private set; } = Array.Empty<string>();
+    /// <summary>
+    /// 摄像头告警提示的消失方式独立设置：<see cref="CameraAlertDismissFollow"/> 跟随通用 /
+    /// <see cref="DismissCustom"/> 自定义秒数 / 0 常驻 / &gt;0 秒数；默认常驻不自动关闭。
+    /// </summary>
     public static int CameraAlertDismiss { get; private set; } = 0;
+
+    /// <summary>告警消失方式里「跟随通用设置」的那一档。</summary>
+    public const int CameraAlertDismissFollow = -2;
+
+    /// <summary>告警「自定义」档的秒数，1～3600，默认 15 秒。</summary>
+    public static int CameraAlertDismissCustomSeconds { get; private set; } = 15;
+
+    /// <summary>
+    /// 告警提示真正生效的消失秒数：消息卡与视频小窗共用这一个口径，
+    /// 0 表示常驻到用户自己关掉。
+    /// </summary>
+    public static int EffectiveCameraAlertDismissSeconds => CameraAlertDismiss switch
+    {
+        CameraAlertDismissFollow => EffectiveToastDismissSeconds,
+        DismissCustom => CameraAlertDismissCustomSeconds,
+        _ => Math.Max(0, CameraAlertDismiss)
+    };
     /// <summary>哪些摄像头弹告警提示：逗号分隔的 did；空串 = 全部摄像头，「none」= 一台都不弹。</summary>
     public static string CameraAlertDids { get; private set; } = "";
     /// <summary>
@@ -200,6 +240,24 @@ public static class AppSettingsStore
     public static int CameraAlertPollSeconds { get; private set; } = 5;
     /// <summary>前台有别的程序全屏（游戏、全屏视频）时不弹摄像头告警；默认开，回来再提醒。</summary>
     public static bool CameraAlertPauseFullscreen { get; private set; } = true;
+    /// <summary>
+    /// 摄像头告警来了弹什么：0 = 右下角一张带截图的消息卡 / 1 = 直接弹这一台的实时画面迷你窗（默认）。
+    /// </summary>
+    public static int CameraAlertView { get; private set; } = CameraAlertViewWindow;
+    public const int CameraAlertViewToast = 0;
+    public const int CameraAlertViewWindow = 1;
+    /// <summary>
+    /// 告警小窗弹在哪块屏：-1 = 主屏（默认），n = <c>Screens.All[n]</c>。
+    /// 显示器重新排过之后索引可能变，选不中时落回主屏。
+    /// </summary>
+    public static int CameraAlertScreen { get; private set; } = -1;
+
+    /// <summary>告警小窗贴哪个角：0 左上 / 1 右上 / 2 左下 / 3 右下（默认）。</summary>
+    public static int CameraAlertCorner { get; private set; } = 3;
+
+    /// <summary>告警小窗距所选角的内缩距离（DIP），水平 / 垂直分开调，默认 18。</summary>
+    public static int CameraAlertOffsetX { get; private set; } = 18;
+    public static int CameraAlertOffsetY { get; private set; } = 18;
     /// <summary>摄像头画面用的本地 go2rtc 地址（空 = 默认 http://127.0.0.1:1984）。</summary>
     public static string Go2rtcBase { get; private set; } = "";
 
@@ -561,12 +619,29 @@ public static class AppSettingsStore
                 CameraViewScope = Math.Clamp(viewScope.GetInt32(), CameraViewLan, CameraViewBoth);
             if (root.TryGetProperty("cameraEventAlerts", out var alertEvents))
                 CameraEventAlerts = alertEvents.ValueKind != JsonValueKind.False;
-            if (root.TryGetProperty("toastAutoDismiss", out var toastDismiss))
-                ToastAutoDismiss = toastDismiss.ValueKind != JsonValueKind.False;
+            if (root.TryGetProperty("toastDismissSeconds", out var toastDismiss) && toastDismiss.ValueKind == JsonValueKind.Number)
+                ToastDismissSeconds = NormalizeDismissSeconds(toastDismiss.GetInt32());
+            else if (root.TryGetProperty("toastAutoDismiss", out var oldToastDismiss))
+                // 旧版只存了开 / 关：开着就是 5 秒自动消失，关着是常驻
+                ToastDismissSeconds = oldToastDismiss.ValueKind == JsonValueKind.False ? 0 : 5;
+            if (root.TryGetProperty("toastDismissCustomSeconds", out var toastCustomSeconds) && toastCustomSeconds.ValueKind == JsonValueKind.Number)
+                ToastDismissCustomSeconds = Math.Clamp(toastCustomSeconds.GetInt32(), 1, 3600);
             if (root.TryGetProperty("toastStackLimit", out var toastStack) && toastStack.ValueKind == JsonValueKind.Number)
                 ToastStackLimit = Math.Clamp(toastStack.GetInt32(), 1, 10);
+            if (root.TryGetProperty("offlineReminderOnStart", out var offlineReminder))
+                OfflineReminderOnStart = offlineReminder.ValueKind != JsonValueKind.False;
+            if (root.TryGetProperty("offlineNotifiedDids", out var onDids) && onDids.ValueKind == JsonValueKind.Array)
+            {
+                var dids = new List<string>();
+                foreach (var item in onDids.EnumerateArray())
+                    if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } did)
+                        dids.Add(did);
+                OfflineNotifiedDids = dids.ToArray();
+            }
             if (root.TryGetProperty("cameraAlertDismiss", out var camDismiss) && camDismiss.ValueKind == JsonValueKind.Number)
-                CameraAlertDismiss = camDismiss.GetInt32();
+                CameraAlertDismiss = MigrateCameraAlertDismiss(camDismiss.GetInt32());
+            if (root.TryGetProperty("cameraAlertDismissCustomSeconds", out var camDismissCustom) && camDismissCustom.ValueKind == JsonValueKind.Number)
+                CameraAlertDismissCustomSeconds = Math.Clamp(camDismissCustom.GetInt32(), 1, 3600);
             if (root.TryGetProperty("cameraAlertDids", out var camAlertDids) && camAlertDids.ValueKind == JsonValueKind.String)
                 CameraAlertDids = camAlertDids.GetString() ?? "";
             if (root.TryGetProperty("cameraAlertPollSeconds", out var camAlertPoll) && camAlertPoll.ValueKind == JsonValueKind.Number)
@@ -576,6 +651,16 @@ public static class AppSettingsStore
             }
             if (root.TryGetProperty("cameraAlertPauseFullscreen", out var camAlertFullscreen))
                 CameraAlertPauseFullscreen = camAlertFullscreen.ValueKind != JsonValueKind.False;
+            if (root.TryGetProperty("cameraAlertView", out var camAlertView) && camAlertView.ValueKind == JsonValueKind.Number)
+                CameraAlertView = Math.Clamp(camAlertView.GetInt32(), CameraAlertViewToast, CameraAlertViewWindow);
+            if (root.TryGetProperty("cameraAlertScreen", out var camAlertScreen) && camAlertScreen.ValueKind == JsonValueKind.Number)
+                CameraAlertScreen = Math.Max(-1, camAlertScreen.GetInt32());
+            if (root.TryGetProperty("cameraAlertCorner", out var camAlertCorner) && camAlertCorner.ValueKind == JsonValueKind.Number)
+                CameraAlertCorner = Math.Clamp(camAlertCorner.GetInt32(), 0, 3);
+            if (root.TryGetProperty("cameraAlertOffsetX", out var camAlertOffX) && camAlertOffX.ValueKind == JsonValueKind.Number)
+                CameraAlertOffsetX = Math.Clamp(camAlertOffX.GetInt32(), 0, 600);
+            if (root.TryGetProperty("cameraAlertOffsetY", out var camAlertOffY) && camAlertOffY.ValueKind == JsonValueKind.Number)
+                CameraAlertOffsetY = Math.Clamp(camAlertOffY.GetInt32(), 0, 600);
             if (root.TryGetProperty("go2rtcBase", out var gb) && gb.ValueKind == JsonValueKind.String)
                 Go2rtcBase = gb.GetString() ?? "";
             if (root.TryGetProperty("cameraCaptureDir", out var ccd) && ccd.ValueKind == JsonValueKind.String)
@@ -922,11 +1007,40 @@ public static class AppSettingsStore
         Save();
     }
 
-    public static void SetToastAutoDismiss(bool on)
+    /// <summary>改「提示几秒后消失」：0 常驻 / &gt;0 秒数 / <see cref="DismissCustom"/> 自定义档。</summary>
+    public static void SetToastDismissSeconds(int seconds)
     {
-        ToastAutoDismiss = on;
+        var value = NormalizeDismissSeconds(seconds);
+        if (ToastDismissSeconds == value) return;
+        ToastDismissSeconds = value;
         Save();
     }
+
+    /// <summary>改「自定义」档的秒数：限 1～3600。</summary>
+    public static void SetToastDismissCustomSeconds(int seconds)
+    {
+        var value = Math.Clamp(seconds, 1, 3600);
+        if (ToastDismissCustomSeconds == value) return;
+        ToastDismissCustomSeconds = value;
+        Save();
+    }
+
+    /// <summary>规范消失秒数：负数只认「自定义」这一档，正数夹进 1～3600。</summary>
+    private static int NormalizeDismissSeconds(int seconds) =>
+        seconds == DismissCustom ? DismissCustom : seconds <= 0 ? 0 : Math.Clamp(seconds, 1, 3600);
+
+    /// <summary>
+    /// 旧版告警消失方式换到新口径：-1 跟随 → -2，1 五秒 → 5；
+    /// 其余按秒数收（0 常驻，负数自定义）。
+    /// </summary>
+    private static int MigrateCameraAlertDismiss(int mode) => mode switch
+    {
+        -1 => CameraAlertDismissFollow,
+        0 => 0,
+        1 => 5,
+        < 0 => DismissCustom,
+        _ => Math.Clamp(mode, 1, 3600)
+    };
 
     /// <summary>改「提示最多同时显示几条」：限 1～10，默认 5；改小后多出来的提示按最旧的先收。</summary>
     public static void SetToastStackLimit(int limit)
@@ -937,9 +1051,43 @@ public static class AppSettingsStore
         Save();
     }
 
+    public static void SetOfflineReminderOnStart(bool on)
+    {
+        if (OfflineReminderOnStart == on) return;
+        OfflineReminderOnStart = on;
+        Save();
+    }
+
+    /// <summary>整份换掉「已提醒离线」名单：内容没变就不写盘，轮询里每次都调也不心疼。</summary>
+    public static void SetOfflineNotifiedDids(IEnumerable<string> dids)
+    {
+        var next = dids.Where(d => !string.IsNullOrEmpty(d))
+                       .ToHashSet(StringComparer.Ordinal);
+        if (next.SetEquals(OfflineNotifiedDids)) return;
+        OfflineNotifiedDids = next.OrderBy(d => d, StringComparer.Ordinal).ToArray();
+        Save();
+    }
+
     public static void SetCameraAlertDismiss(int mode)
     {
-        CameraAlertDismiss = mode;
+        var value = mode switch
+        {
+            CameraAlertDismissFollow => CameraAlertDismissFollow,
+            DismissCustom => DismissCustom,
+            <= 0 => 0,
+            _ => Math.Clamp(mode, 1, 3600)
+        };
+        if (CameraAlertDismiss == value) return;
+        CameraAlertDismiss = value;
+        Save();
+    }
+
+    /// <summary>改告警「自定义」档的秒数：限 1～3600。</summary>
+    public static void SetCameraAlertDismissCustomSeconds(int seconds)
+    {
+        var value = Math.Clamp(seconds, 1, 3600);
+        if (CameraAlertDismissCustomSeconds == value) return;
+        CameraAlertDismissCustomSeconds = value;
         Save();
     }
 
@@ -973,6 +1121,44 @@ public static class AppSettingsStore
     {
         if (CameraAlertPauseFullscreen == on) return;
         CameraAlertPauseFullscreen = on;
+        Save();
+    }
+
+    /// <summary>改告警弹出方式：0 = 消息卡 / 1 = 实时画面小窗。</summary>
+    public static void SetCameraAlertView(int view)
+    {
+        var value = Math.Clamp(view, CameraAlertViewToast, CameraAlertViewWindow);
+        if (CameraAlertView == value) return;
+        CameraAlertView = value;
+        Save();
+    }
+
+    /// <summary>改告警小窗落在哪块屏：-1 = 主屏，n = 该屏在系统里的索引。</summary>
+    public static void SetCameraAlertScreen(int index)
+    {
+        var value = Math.Max(-1, index);
+        if (CameraAlertScreen == value) return;
+        CameraAlertScreen = value;
+        Save();
+    }
+
+    /// <summary>改告警小窗贴哪个角：0 左上 / 1 右上 / 2 左下 / 3 右下。</summary>
+    public static void SetCameraAlertCorner(int corner)
+    {
+        var value = Math.Clamp(corner, 0, 3);
+        if (CameraAlertCorner == value) return;
+        CameraAlertCorner = value;
+        Save();
+    }
+
+    /// <summary>改告警小窗距角落的水平 / 垂直内缩（DIP），限 0～600。</summary>
+    public static void SetCameraAlertOffset(int x, int y)
+    {
+        var nx = Math.Clamp(x, 0, 600);
+        var ny = Math.Clamp(y, 0, 600);
+        if (CameraAlertOffsetX == nx && CameraAlertOffsetY == ny) return;
+        CameraAlertOffsetX = nx;
+        CameraAlertOffsetY = ny;
         Save();
     }
     public static void SetCardShadow(bool on)
@@ -1731,12 +1917,21 @@ public static class AppSettingsStore
             cameraMuteOnOpen = CameraMuteOnOpen,
             cameraViewScope = CameraViewScope,
             cameraEventAlerts = CameraEventAlerts,
-            toastAutoDismiss = ToastAutoDismiss,
+            toastDismissSeconds = ToastDismissSeconds,
+            toastDismissCustomSeconds = ToastDismissCustomSeconds,
             toastStackLimit = ToastStackLimit,
+            offlineReminderOnStart = OfflineReminderOnStart,
+            offlineNotifiedDids = OfflineNotifiedDids,
             cameraAlertDismiss = CameraAlertDismiss,
+            cameraAlertDismissCustomSeconds = CameraAlertDismissCustomSeconds,
             cameraAlertDids = CameraAlertDids,
             cameraAlertPollSeconds = CameraAlertPollSeconds,
             cameraAlertPauseFullscreen = CameraAlertPauseFullscreen,
+            cameraAlertView = CameraAlertView,
+            cameraAlertScreen = CameraAlertScreen,
+            cameraAlertCorner = CameraAlertCorner,
+            cameraAlertOffsetX = CameraAlertOffsetX,
+            cameraAlertOffsetY = CameraAlertOffsetY,
             hubIps = _hubIps,
             cameraPtz = _cameraPtz,
             cameraWallMuted = _cameraWallMuted,

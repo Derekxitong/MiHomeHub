@@ -1,4 +1,4 @@
-<ResourceDictionary
+﻿<ResourceDictionary
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ani="clr-namespace:Avalonia.Animation.Easings;assembly=Avalonia.Base"
@@ -86,7 +86,7 @@
             </DataTemplate>
             <!-- 环境胶囊骨架：与 EnvPill 同圆角同内衬，读数到货前先占住胶囊行 -->
             <DataTemplate x:Key="EnvPillSkeletonTemplate" x:DataType="x:String">
-                <Border CornerRadius="11" Padding="10,5" Margin="0,0,8,6"
+                <Border CornerRadius="16" Padding="10,5" Margin="0,0,8,6"
                         Background="{DynamicResource SkelCardBrush}"
                         VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -204,11 +204,10 @@
                     </ControlTemplate>
                 </Setter>
             </ControlTheme>
-            <!-- 设备卡（§8.6）：图标 | 名称 + 房间·状态；「更多」浮在设备图标正中（悬停浮现，点击开菜单）、
-                 右侧电源键固定居中。主窗口列表与桌面分区共用这一张卡：动作统一交给所在窗口 DataContext 的
-                 IDeviceCardHost 实现（主窗口=抽屉，分区=控制弹窗），卡片本身不知道贴在哪；
-                 菜单同理（右键 / 「更多」都开它），文案 / 图标 / 动作都由宿主给。 -->
-            <!-- 设备菜单按需创建，右键、菜单键和更多按钮共享。 -->
+            <!-- 设备卡（§8.6）：图标 | 名称 + 房间·状态 | 右侧电源键固定居中。主窗口列表与桌面分区共用这一张卡：
+                 动作统一交给所在窗口 DataContext 的 IDeviceCardHost 实现（主窗口=抽屉，分区=控制弹窗），
+                 卡片本身不知道贴在哪；菜单只走右键，文案 / 图标 / 动作都由宿主给。 -->
+            <!-- 设备菜单按需创建，右键和菜单键共享。 -->
             <DataTemplate x:Key="DeviceCardMenuTemplate" x:DataType="m:MijiaDevice">
                 <!-- 外壳形状走 CardContextMenu 共享主题（圆角、投影、内衬都在那里） -->
                 <ContextMenu Theme="{StaticResource CardContextMenu}"
@@ -292,10 +291,11 @@
                 </ContextMenu>
             </DataTemplate>
             <DataTemplate x:Key="DeviceCardTemplate" x:DataType="m:MijiaDevice">
-                <!-- 离线设备：整卡停用（点不动、右键也不出菜单），样式侧压暗到半透明 -->
+                <!-- 离线设备：卡片照常能点开详情看状态，只是压暗、不摆出可拨动的样子；
+                     控制项各自按在线位隐藏 / 停用，真下发不出去 -->
                 <ctl:DeviceCardButton Classes="DevCard" Classes.on="{Binding IsOn}"
                         Classes.sw="{Binding ShowCardSwitch}"
-                        IsEnabled="{Binding IsOnline}"
+                        Classes.offline="{Binding !IsOnline}"
                         ctl:LazyContextMenu.MenuTemplate="{StaticResource DeviceCardMenuTemplate}"
                         Command="{Binding $parent[Window].((vm:IDeviceCardHost)DataContext).OpenCardCommand}"
                         CommandParameter="{Binding}">
@@ -324,42 +324,26 @@
                                               IsHitTestVisible="False"
                                               IsVisible="{Binding HasCustomIcon}"
                                               Source="{Binding CustomIcon.Image}" />
-                            <!-- 「更多」浮在设备图标正中（卡片悬停时淡入）：容器透明、不铺方底，
-                                 只把三个点居中；与图标同格叠放，不占布局槽，设备图标照常显示 -->
-                            <ctl:DeviceMoreButton Classes="MoreBtn" ctl:MenuOpener.OpenOnClick="True"
-                                    HorizontalAlignment="Center" VerticalAlignment="Center"
-                                    ToolTip.Tip="更多">
-                                <Border Classes="MoreBtnPill">
-                                    <!-- 三个点显式双向居中：Button 内容对齐不保证 Center，不写会偏 -->
-                                    <StackPanel Orientation="Horizontal" Spacing="4"
-                                                HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <Ellipse Width="3.5" Height="3.5"
-                                                 Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                                        <Ellipse Width="3.5" Height="3.5"
-                                                 Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                                        <Ellipse Width="3.5" Height="3.5"
-                                                 Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                                    </StackPanel>
-                                </Border>
-                            </ctl:DeviceMoreButton>
                         </Panel>
                         <!-- 右内距留 0：中列和电源列之间本来就空着一截，把这点宽度让给读数和名称；
                              读数标签最多压到电源键前一点，不会真的盖住按钮 -->
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0" Spacing="3"
                                     HorizontalAlignment="Stretch">
-                            <!-- 名称行：名称吃剩余宽度并按需省略，离线 / 灯组角标紧跟名称末尾。
-                                 TextBadgeRow 先量角标、再把剩下的宽度给名称：不能用 Grid（* + Auto），
-                                 那会把角标推到行尾，名字短时中间空一大截；名字长时又不会省略。 -->
+                            <!-- 名称行：名称吃剩余宽度，一行放不下折成第二行，离线 / 灯组角标跟着最后一行的行尾排；
+                                 最后一行末尾也塞不下时，角标自己另起一行。TextBadgeRow 先量角标、再把剩下的宽度给名称：
+                                 不能用 Grid（* + Auto），那会把角标推到行尾，名字短时中间空一大截；
+                                 也不能用 WrapPanel，名称一折行就占满整行，角标只能掉到下一行、白费第二行末尾的空位。 -->
                             <ctl:TextBadgeRow VerticalAlignment="Center" HorizontalAlignment="Stretch">
                                 <TextBlock Classes="DevName" Text="{Binding CardName}" FontSize="13.5"
-                                           FontWeight="Normal" TextTrimming="CharacterEllipsis"
+                                           FontWeight="Normal" TextWrapping="Wrap" MaxLines="2"
+                                           TextTrimming="CharacterEllipsis"
                                            VerticalAlignment="Center"
                                            ToolTip.Tip="{Binding CardTooltip}" />
-                                <!-- 离线角标：仅离线设备显示，琥珀底 + 暖字，与抽屉 is-warn 同色系 -->
+                                <!-- 离线角标：整台离线写「离线」，灯组还在线但组里掉了一盏写「部分离线」 -->
                                 <Border CornerRadius="8" Padding="6,1.5" Margin="6,0,0,0"
                                         VerticalAlignment="Center"
-                                        Background="{DynamicResource AmberSoftBrush}" IsVisible="{Binding !IsOnline}">
-                                    <TextBlock Text="离线" FontSize="9.5" FontWeight="Normal"
+                                        Background="{DynamicResource AmberSoftBrush}" IsVisible="{Binding ShowOfflineBadge}">
+                                    <TextBlock Text="{Binding OfflineBadgeText}" FontSize="9.5" FontWeight="Normal"
                                                Foreground="{DynamicResource AmberBrush}" />
                                 </Border>
                                 <!-- 灯组标签：组本身也在设备列表里，卡片上要能一眼和单灯区分 -->
@@ -409,7 +393,7 @@
                                 </Grid>
                             </StackPanel>
                         </StackPanel>
-                        <!-- 右列：电源键固定垂直居中，不随悬停位移（「更多」已移到左侧图标上）；
+                        <!-- 右列：电源键固定垂直居中；
                              多路设备的卡片不再显示「N 路」角标（设备名里已看出是双开/多键），这一列对它们留空。
                              离线的开关类设备也不画这枚键：连指令都发不出去，留着只会让人以为能按。
                              阀门这一类不画键、只写水路状态：开 / 关那枚键的亮灭是继电器状态，
@@ -554,7 +538,6 @@
              整卡仍是按钮，点一下进编辑器（没有收藏 / 编辑小按钮）。 -->
         <DataTemplate x:Key="SceneBigTemplate" x:DataType="m:SceneCardItem">
             <ctl:DeviceCardButton Classes="DevCard"
-                                  ToolTip.Tip="点击卡片编辑，右键可换图标"
                                   ctl:LazyContextMenu.MenuTemplate="{StaticResource SceneIconMenuTemplate}"
                                   Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenSceneEditorCommand}"
                                   CommandParameter="{Binding}">

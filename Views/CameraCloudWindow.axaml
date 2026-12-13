@@ -316,5 +316,9 @@
                 </Grid>
             </Grid>
         </Grid>
+        <!-- 窗口最外圈 1px 描边：DWM 那条边由壁纸去饱和得来、给什么颜色都发灰，这一圈自己画，
+             颜色取主窗口那条 WindowLineBrush；最大化时窗口贴满工作区，由 UpdateMaxGlyph 收掉 -->
+        <Border x:Name="WinFrame" Grid.RowSpan="2" IsHitTestVisible="False"
+                BorderBrush="{DynamicResource WindowLineBrush}" BorderThickness="1" CornerRadius="8" />
     </Grid>
 </Window>

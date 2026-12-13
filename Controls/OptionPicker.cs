@@ -478,6 +478,10 @@ public partial class OptionPicker : UserControl
 
     private void SyncSelection()
     {
+        // 多选档的类挂在浮层上：一开就是好几行同时勾着，选中底要收成淡色（见 axaml）。
+        // 不能挂控件自身——以自身类型打头的选择器匹配不到自己（同 Compact / Pill）
+        Panel.Classes.Set("multi", Multi);
+
         if (Multi)
         {
             SyncMultiSelection();

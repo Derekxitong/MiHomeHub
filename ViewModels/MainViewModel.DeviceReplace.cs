@@ -155,22 +155,17 @@ public partial class MainViewModel : ObservableObject
         _replaceInitialising = true;
         try
         {
-            // 旧设备默认当前设备；没有当前设备时取引用最多的那台
-            var refs = DeviceReplaceRunner.CollectReferences(
-                _scenes.Where(s => _replaceHomeId.Length == 0 || string.Equals(s.HomeId, _replaceHomeId, StringComparison.Ordinal)));
-
-            var oldDid = current != null
-                ? current.Did
-                : refs.FirstOrDefault()?.Did ?? "";
-            if (current == null && oldDid.Length > 0 && _replaceHomeByDid.TryGetValue(oldDid, out var home))
-                _replaceHomeId = home;
+            // 旧设备只有「从某台设备进来」时才带好；从智能页这类没有设备的入口进来一律留空，
+            // 不给预选，让用户自己挑（这里原来会挑引用最多的那台，等于替他做了决定）
+            var oldDid = current?.Did ?? "";
 
             ReplaceOldSelected = oldDid;
-            ReplaceOldLabel = DescribeDevice(oldDid, current?.Name);
+            ReplaceOldLabel = oldDid.Length == 0 ? "选择旧设备" : DescribeDevice(oldDid, current?.Name);
 
-            // 只默认挑同型号：不同型号的替换风险高，必须用户自己选
-            ReplaceNewSelected = FirstSameModelCandidate(oldDid);
-            ReplaceNewLabel = DescribeDevice(ReplaceNewSelected, null);
+            // 新设备不预选：替换是把场景里的引用整体挪走，默认替他挑一台容易一顺手换错，
+            // 统一留空，等用户自己点「新设备」选一台才算数
+            ReplaceNewSelected = null;
+            ReplaceNewLabel = "选择新设备";
         }
         finally
         {
@@ -185,7 +180,7 @@ public partial class MainViewModel : ObservableObject
         ReplaceError = ReplaceOldCandidates().Count == 0 ? "还没有场景、快捷键、桌面或定时引用设备" : "";
         IsDeviceReplaceOpen = true;
 
-        // 默认已经选好两台（当前设备 + 同型号第一台），直接出受影响清单
+        // 选齐旧、新两台才自动出受影响清单；从智能页进来时两台都还空着，先等用户挑
         AutoScanReplace();
     }
 
@@ -210,14 +205,18 @@ public partial class MainViewModel : ObservableObject
             _replaceHomeId = home;
         ReplaceOldLabel = DescribeDevice(value, null);
 
-        // 新设备不能是旧设备：换一台，保持同家同型优先
-        _replaceInitialising = true;
-        try
+        // 新设备不跟着旧设备自动换：之前替我挑的那台还留着（不是同一台就继续用），
+        // 但要是它正好就是新的旧设备，就清空让用户重新选，绝不拿同一台当新设备
+        if (value != null && ReplaceNewSelected != null && MijiaScene.SameDid(value, ReplaceNewSelected))
         {
-            ReplaceNewSelected = FirstSameModelCandidate(ReplaceOldSelected ?? "");
-            ReplaceNewLabel = DescribeDevice(ReplaceNewSelected, null);
+            _replaceInitialising = true;
+            try
+            {
+                ReplaceNewSelected = null;
+                ReplaceNewLabel = "选择新设备";
+            }
+            finally { _replaceInitialising = false; }
         }
-        finally { _replaceInitialising = false; }
 
         ReplaceOldHint = DescribeOldHint();
         ResetReplacePreview();
@@ -315,17 +314,6 @@ public partial class MainViewModel : ObservableObject
             .ThenByDescending(d => d.IsOnline)
             .ThenBy(d => d.Name, StringComparer.CurrentCulture)
             .ToList();
-    }
-
-    /// <summary>默认只选同型号的新设备；没有就留空，让用户自己挑——跨型号不能替他做主。</summary>
-    private string? FirstSameModelCandidate(string oldDid)
-    {
-        var oldModel = _allDevices.FirstOrDefault(d => MijiaScene.SameDid(d.Did, oldDid))?.Model
-                       ?? ReplaceOldCandidates().FirstOrDefault(d => MijiaScene.SameDid(d.Did, oldDid))?.Model
-                       ?? "";
-        if (string.IsNullOrEmpty(oldModel)) return null;
-        return NewCandidates()
-            .FirstOrDefault(d => string.Equals(d.Model, oldModel, StringComparison.OrdinalIgnoreCase))?.Did;
     }
 
     /// <summary>灯组 did（group.xxx）——不是设备，不参与替换。</summary>

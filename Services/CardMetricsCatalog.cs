@@ -562,13 +562,17 @@ public static class CardMetricsCatalog
     /// <summary>
     /// 把原始读数（可能是 bool 或数字）格式化成卡片文案。
     /// 接触状态是布尔量，先认它；其余仍走数值格式化。
+    /// <paramref name="ratio"/> 只作用在网速上（倍率设置中心里的网速倍率），其他指标原样显示。
     /// </summary>
-    public static string FormatRaw(SpecPropertyDef p, object? raw)
+    public static string FormatRaw(SpecPropertyDef p, object? raw, double ratio = 1)
     {
         if (raw == null) return "";
         if (IsContactMetric(p.Name)) return FormatContact(ContactIsClosed(p, raw));
-        return FormatValue(p, ToNumber(raw));
+        return FormatValue(p, ToNumber(raw), ratio);
     }
+
+    /// <summary>原始读数折成展示值（含规格自带的 ValueScale），给需要缓存原值再按倍率重排的地方用。</summary>
+    public static double RawValue(SpecPropertyDef p, object? raw) => p.Decode(ToNumber(raw)) * p.ValueScale;
 
     /// <summary>原始读数 → 数值（bool 按 0 / 1 折算，字符串按不变文化解析）。</summary>
     private static double ToNumber(object? raw) => raw switch
@@ -654,7 +658,13 @@ public static class CardMetricsCatalog
     }
 
     /// <summary>把轮询读到的原始值格式化成卡片副标题里的一段文字。</summary>
-    public static string FormatValue(SpecPropertyDef p, double raw)
+    public static string FormatValue(SpecPropertyDef p, double raw) => FormatValue(p, raw, 1);
+
+    /// <summary>
+    /// 把轮询读到的原始值格式化成卡片副标题里的一段文字。
+    /// <paramref name="ratio"/> 只作用在网速上：网速倍率改过以后，卡片和详情用同一个系数重排。
+    /// </summary>
+    public static string FormatValue(SpecPropertyDef p, double raw, double ratio)
     {
         // 规格编码值先折算成展示值：耗电量 0.01 度计数器、mA、mV、kW 都在 ValueScale 里；
         // 打包属性（文光汇 v9wh 的 5.1）先按 bit 段取出功率/电压再乘倍率
@@ -684,10 +694,10 @@ public static class CardMetricsCatalog
             case "electric-current":
             case "current":
                 return value >= 1 ? $"{FormatNumber(value)}A" : $"{TrimTrailingZeros(value, 3)}A";
-            // 路由器的下载 / 上传速度：固件按 KB/s 上报，过 1 兆再折成 MB/s
+            // 路由器的下载 / 上传速度：固件按 KB/s 上报，过 1 兆再折成 MB/s；倍率在这之后乘
             case "download-speed":
             case "upload-speed":
-                return FormatSpeed(value);
+                return FormatSpeed(value * ratio);
             case "connected-device-number":
                 return $"{value:0} 台";
             // 甲醛等小数读数常低于 0.1（如 0.003 mg/m³）；一位小数会被抹成 0。

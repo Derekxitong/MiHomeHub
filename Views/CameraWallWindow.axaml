@@ -21,14 +21,14 @@
         <!-- 一格：播放中铺黑（画面上下留边的黑条就融进底色），停着 / 让位时用主题淡底 -->
         <Style Selector="Border.WallTile">
             <Setter Property="Background" Value="{DynamicResource CamStageBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource CamStageLineBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource WallTileLineBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="14" />
             <Setter Property="ClipToBounds" Value="True" />
         </Style>
         <Style Selector="Border.WallTile.play">
             <Setter Property="Background" Value="#05060A" />
-            <Setter Property="BorderBrush" Value="#1FFFFFFF" />
+            <Setter Property="BorderBrush" Value="{DynamicResource WallTileLineBrush}" />
         </Style>
 
         <!-- 画面上的圆键与文字胶囊：深底半透明，悬停只提亮一层（不走 Fluent 默认模板，避免闪白） -->
@@ -118,8 +118,8 @@
             <Setter Property="Height" Value="46" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="CornerRadius" Value="23" />
-            <Setter Property="Background" Value="#1FFFFFFF" />
-            <Setter Property="BorderBrush" Value="#30FFFFFF" />
+            <Setter Property="Background" Value="{DynamicResource CamPlayRingBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CamPlayLineBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
@@ -138,7 +138,8 @@
             </Setter>
         </Style>
         <Style Selector="Button.WallPlay:pointerover /template/ Border#Bd">
-            <Setter Property="Background" Value="#3DFFFFFF" />
+            <Setter Property="Background" Value="{DynamicResource CamPlayRingHoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CamPlayLineHoverBrush}" />
         </Style>
 
         <!-- 底栏左上角的状态点：在线播放是绿、失败是红、停着 / 离线是灰 -->
@@ -188,9 +189,10 @@
 
     <Grid RowDefinitions="Auto,Auto,*" Background="{DynamicResource BgBrush}">
         <!-- 顶栏：身份 + 台数，右侧是窗口键（macOS 亮自绘红绿灯，右上角三键藏掉） -->
+        <!-- 顶栏不再单独挂拖动：整扇窗都走 WindowDragSurface，空白处、画面格上按下都能拖 -->
         <Grid x:Name="TitleRow" Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="20,14,12,10"
               Background="Transparent"
-              PointerPressed="OnTitleBarPressed" DoubleTapped="OnTitleBarDoubleTapped">
+              DoubleTapped="OnTitleBarDoubleTapped">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <StackPanel x:Name="MacLights" Classes="MacLightsGroup" Orientation="Horizontal"
                             Spacing="8" Background="Transparent"
@@ -275,7 +277,7 @@
                 CornerRadius="12" Padding="14,10" BorderThickness="1"
                 Background="{DynamicResource StatTileAmberBgBrush}"
                 BorderBrush="{DynamicResource StatTileAmberLineBrush}">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                 <Ellipse Width="7" Height="7" VerticalAlignment="Center" Margin="2,0,0,0"
                          Fill="{DynamicResource DangerBrush}" />
                 <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
@@ -284,13 +286,18 @@
                     <TextBlock FontSize="11" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"
                                Text="{Binding FirewallHint}" />
                 </StackPanel>
+                <!-- 提示条自带放行入口：不用等某一格真的掉到失败态才点得到 -->
+                <Button Grid.Column="2" Classes="BtnGhost" Height="30" Padding="14,0" FontSize="12.5"
+                        Content="放行" VerticalAlignment="Center"
+                        IsEnabled="{Binding !FirewallBusy}"
+                        Command="{Binding AllowFirewallCommand}"
+                        ToolTip.Tip="给取流组件放行 Windows 防火墙，需要管理员确认" />
             </Grid>
         </Border>
 
-        <!-- 整屏宫格：列数由 VM 按台数算，格子等宽等高铺满 -->
+        <!-- 整屏宫格：列数由 VM 按台数算，格子等宽等高铺满；外面不再套一圈亮描边 -->
         <Border Grid.Row="2" Margin="20,0,20,18" CornerRadius="18" ClipToBounds="True"
-                Background="{DynamicResource CamStageBrush}"
-                BorderBrush="{DynamicResource CamStageLineBrush}" BorderThickness="1">
+                Background="{DynamicResource CamStageBrush}" BorderThickness="0">
             <Panel>
                 <ItemsControl ItemsSource="{Binding Tiles}" IsVisible="{Binding HasTiles}" Margin="2">
                     <ItemsControl.ItemsPanel>
@@ -302,8 +309,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:CameraWallTileVm">
                             <Border Classes="WallTile" Margin="5" Classes.play="{Binding HasVideo}"
-                                    Cursor="Hand" DoubleTapped="OnTileDoubleTapped"
-                                    ToolTip.Tip="双击放大到独立窗口">
+                                    Cursor="Hand" DoubleTapped="OnTileDoubleTapped">
                                 <Panel>
                                     <!-- 画面：CameraFrameView 自己等比铺（上下 / 左右留边融进格子底色） -->
                                     <ctl:CameraFrameView Frame="{Binding CameraLiveFrame}"
@@ -331,7 +337,8 @@
                                         <Button Classes="WallPlay" HorizontalAlignment="Center"
                                                 Command="{Binding TogglePlayCommand}" ToolTip.Tip="打开实时画面">
                                             <Path Data="M0,2 Q0,0 1.65,1.01 L7.35,4.49 Q9,5.5 7.35,6.51 L1.65,9.99 Q0,11 0,9 Z"
-                                                  Width="10" Height="12" Stretch="None" Fill="#EDEEF4"
+                                                  Width="10" Height="12" Stretch="None"
+                                                  Fill="{DynamicResource CamPlayGlyphBrush}"
                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         </Button>
                                         <TextBlock Text="已停止，点这里播放" FontSize="11"
@@ -359,9 +366,9 @@
                                         </StackPanel>
                                     </StackPanel>
 
-                                    <!-- 左上：LIVE / 局域网；右上：电池耗电提示 -->
+                                    <!-- 左上留给摄像机自己印的时间，LIVE / 局域网挂到左下、贴着名字条上方 -->
                                     <StackPanel Orientation="Horizontal" Spacing="5"
-                                                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10"
+                                                HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,0,0,46"
                                                 IsVisible="{Binding ShowLiveBadges}">
                                         <Border CornerRadius="6" Padding="6,2" Background="#B0000000">
                                             <TextBlock Text="LIVE" FontSize="9.5" FontWeight="SemiBold"
@@ -430,6 +437,14 @@
                                                               VerticalAlignment="Center" />
                                                         <TextBlock Text="{Binding Lens.Label}" VerticalAlignment="Center" />
                                                     </StackPanel>
+                                                </Button>
+                                                <Button Classes="WallIc" Command="{Binding AddToDesktopCommand}"
+                                                        ToolTip.Tip="添加到桌面监控卡">
+                                                    <Path Data="M1,1.5 H11 A1,1 0 0 1 12,2.5 V8.5 A1,1 0 0 1 11,9.5 H1 A1,1 0 0 1 0,8.5 V2.5 A1,1 0 0 1 1,1.5 Z M6,9.5 V12 M4,12 H8 M6.2,3.6 V7.4 M4.2,5.5 H8.2"
+                                                          Width="13" Height="13" Stretch="None"
+                                                          Stroke="#E8EAF0" StrokeThickness="1.2"
+                                                          StrokeLineCap="Round" StrokeJoin="Round"
+                                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                 </Button>
                                                 <Button Classes="WallIc" Click="OnTileExpandClick"
                                                         IsEnabled="{Binding IsOnline}"
@@ -579,5 +594,9 @@
                            IsVisible="{Binding IsLayoutEmpty}" />
             </StackPanel>
         </ctl:DialogPopup>
+        <!-- 窗口最外圈 1px 描边：DWM 那条边由壁纸去饱和得来、给什么颜色都发灰，这一圈自己画，
+             颜色取主窗口那条 WindowLineBrush；最大化时窗口贴满工作区，由 UpdateMaxGlyph 收掉 -->
+        <Border x:Name="WinFrame" Grid.RowSpan="3" IsHitTestVisible="False"
+                BorderBrush="{DynamicResource WindowLineBrush}" BorderThickness="1" CornerRadius="8" />
     </Grid>
 </Window>

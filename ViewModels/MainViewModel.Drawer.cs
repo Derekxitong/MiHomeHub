@@ -41,6 +41,12 @@ public partial class MainViewModel : ObservableObject
     /// <summary>窗帘开合度滑杆的防抖提交定时器：拖动过程中不连发请求。</summary>
     private IDisposable? _curtainTargetTimer;
 
+    /// <summary>多电机窗帘每条分控滑杆各自的防抖提交定时器（左帘、右帘互不等待）。</summary>
+    private readonly Dictionary<CurtainChannel, IDisposable> _curtainChannelTimers = new();
+
+    /// <summary>分控滑杆被拖动时的回调；换设备时解绑，避免旧设备继续提交。</summary>
+    private Action<CurtainChannel>? _curtainChannelHandler;
+
     /// <summary>窗帘动画时长滑杆的防抖保存定时器：本地偏好，只写盘不连设备。</summary>
     private IDisposable? _curtainTravelTimer;
 
@@ -71,6 +77,19 @@ public partial class MainViewModel : ObservableObject
     /// <summary>详情顶部的实时读数卡（功率/电压/电流/温度/湿度/PM2.5/照度等）；
     /// 点一下即切换「是否显示在主页设备卡」，原「卡片外显」配置区已并进这一排。</summary>
     public ObservableCollection<MetricTileVm> DrawerMetricTiles { get; } = new();
+
+    /// <summary>详情页要不要摆「倍率」入口：这台设备有哪类读数，就只出现哪一颗按钮。</summary>
+    public bool DrawerHasPowerScale => DrawerDevice is { } d &&
+        (EnergyStatsService.CanShowEnergy(d) || _cloudEnergy.ContainsKey(d.TargetDid));
+
+    public bool DrawerHasWaterScale => DrawerDevice?.HasWaterUsage == true;
+
+    public bool DrawerHasGasScale => DrawerDevice?.HasGasUsage == true;
+
+    public bool DrawerHasNetworkScale => DrawerDevice?.IsRouter == true;
+
+    public bool DrawerHasAnyScale =>
+        DrawerHasPowerScale || DrawerHasWaterScale || DrawerHasGasScale || DrawerHasNetworkScale;
 
     [ObservableProperty] private bool _hasAdvancedPanel;
     [ObservableProperty] private bool _hasAdvancedActions;
@@ -1225,17 +1244,69 @@ public partial class MainViewModel : ObservableObject
     /// <summary>抽屉「智能场景」：默认折叠，点标题展开（与高级设置同一套开合交互）。</summary>
     [ObservableProperty] private bool _isSmartSceneExpanded;
 
-    /// <summary>滑杆防抖提交定时器（每个属性一份）与动作二次确认超时。</summary>
+    /// <summary>滑杆防抖提交定时器（每个属性一份）。</summary>
     private readonly Dictionary<SpecPropVm, IDisposable> _specCommitTimers = new();
-    private IDisposable? _actionConfirmTimer;
+
+    /// <summary>
+    /// 详情从哪一层点进来的：灯组里点开组内单灯会把组压一层，返回时原样退回组详情。
+    /// 只记设备本身，打开时整套状态照常重算，不缓存任何界面。
+    /// </summary>
+    private readonly List<MijiaDevice> _drawerBackStack = new();
+
+    /// <summary>详情里有上一层可退（目前只有「灯组 → 组内单灯」这一种）。</summary>
+    public bool CanDrawerGoBack => _drawerBackStack.Count > 0;
+
+    /// <summary>返回胶囊的悬停提示：上一层那台设备的名称。</summary>
+    public string DrawerBackTip =>
+        _drawerBackStack.Count > 0 ? $"返回「{_drawerBackStack[^1].Name}」" : "返回上一台设备";
+
+    private void RaiseDrawerBackState()
+    {
+        OnPropertyChanged(nameof(CanDrawerGoBack));
+        OnPropertyChanged(nameof(DrawerBackTip));
+    }
 
     [RelayCommand]
     private void OpenDrawer(MijiaDevice? device)
-    {        // 按键卡点开的是父设备的详情：整台键位、命名、房间都在同一页里
+    {
+        // 按键卡点开的是父设备的详情：整台键位、命名、房间都在同一页里
         if (device?.ChannelCardParent is { } cardParent) device = cardParent;
         if (device == null) return;
+        // 直接点开永远是新的一层：之前压着的来路全部作废
+        _drawerBackStack.Clear();
         // 从「全屋灯光」这类清单里点进来：关详情只退回清单，清单本身要留着
         _drawerFromStatList = IsStatListOpen;
+        OpenDrawerCore(device);
+        RaiseDrawerBackState();
+    }
+
+    /// <summary>
+    /// 灯组详情里点开组内一台灯：先把灯组压进返回栈，再按正常流程打开这台灯的详情；
+    /// 关闭 / 遮罩 / Esc 都先退回灯组，而不是把整套详情一起关掉。
+    /// </summary>
+    [RelayCommand]
+    private void OpenGroupMember(MijiaDevice? member)
+    {
+        if (member == null || DrawerDevice is not { IsGroup: true } group) return;
+        if (ReferenceEquals(member, group)) return;
+        _drawerBackStack.Add(group);
+        OpenDrawerCore(member);
+        RaiseDrawerBackState();
+    }
+
+    [RelayCommand]
+    private void DrawerBack()
+    {
+        if (_drawerBackStack.Count == 0) return;
+        var previous = _drawerBackStack[^1];
+        _drawerBackStack.RemoveAt(_drawerBackStack.Count - 1);
+        OpenDrawerCore(previous);
+        RaiseDrawerBackState();
+    }
+
+    /// <summary>详情页的公共打开流程：返回栈由调用方维护，这里只管把这一台完整铺开。</summary>
+    private void OpenDrawerCore(MijiaDevice device)
+    {
         // 换设备时先把上一台的画面停掉：解码线程和画面源都只服务一台摄像机
         if (IsCameraLive) StopCameraLiveCore("已停止内置画面");
         DrawerDevice = device;
@@ -1266,8 +1337,62 @@ public partial class MainViewModel : ObservableObject
 
         AttachDrawerDetail(device);
         UpdateDrawerScenes();
+        // 灯组：把组内每一台灯摊在详情底部，能单独点进去看
+        RefreshDrawerGroupMembers();
         // 米家里的按键名可能刚改过：每次打开都按最新清单对一次，不用等下一轮设备刷新
         RefreshChannelNamesFromCloud(device);
+    }
+
+    /// <summary>灯组详情底部的组内设备：组卡只反映整组，拆开列出每台灯才能单独点进去。</summary>
+    public ObservableCollection<MijiaDevice> DrawerGroupMembers { get; } = new();
+
+    [ObservableProperty] private bool _hasDrawerGroupMembers;
+
+    /// <summary>标题右侧的台数，和清单同一个口径；组里有掉线的顺手点名几台。</summary>
+    public string DrawerGroupMembersSummary
+    {
+        get
+        {
+            if (DrawerGroupMembers.Count == 0) return "";
+            var offline = DrawerGroupMembers.Count(m => !m.IsOnline);
+            return offline > 0 ? $"{DrawerGroupMembers.Count} 台 · {offline} 台离线" : $"{DrawerGroupMembers.Count} 台";
+        }
+    }
+
+    /// <summary>
+    /// 按当前详情设备重建组内清单：只留真在设备表里的成员（云端成员表常带已解绑的旧 did），
+    /// 多键开关拆出来的按键行不算一台独立设备，跳过。
+    /// 实例与顺序都没变时不重建，避免每轮打开 / 刷新都让行重新绑定。
+    /// </summary>
+    private void RefreshDrawerGroupMembers()
+    {
+        var members = new List<MijiaDevice>();
+        if (DrawerDevice is { IsGroup: true } group && group.GroupMembers.Count > 0)
+        {
+            var byDid = new Dictionary<string, MijiaDevice>(_allDevices.Count, StringComparer.Ordinal);
+            foreach (var d in _allDevices)
+                if (!string.IsNullOrEmpty(d.Did)) byDid[d.Did] = d;
+
+            foreach (var did in group.GroupMembers)
+            {
+                if (string.IsNullOrEmpty(did)) continue;
+                if (!byDid.TryGetValue(did, out var member)) continue;
+                if (member.IsSplitChild || member.IsGroup) continue;
+                // 只在本轮清单里去重；不能拿上一次的 DrawerGroupMembers 判重——
+                // 同一个组连开两次时会把成员全跳过、清空成「没有组内设备」，下次又出来
+                if (members.Contains(member)) continue;
+                members.Add(member);
+            }
+        }
+
+        if (!DrawerGroupMembers.SequenceEqual(members))
+        {
+            DrawerGroupMembers.Clear();
+            foreach (var m in members) DrawerGroupMembers.Add(m);
+        }
+
+        HasDrawerGroupMembers = DrawerGroupMembers.Count > 0;
+        OnPropertyChanged(nameof(DrawerGroupMembersSummary));
     }
 
     /// <summary>本次运行里「按名称」拉清单的那条请求：连开几台开关时共用一趟，不重复打接口。</summary>
@@ -1389,8 +1514,6 @@ public partial class MainViewModel : ObservableObject
         _curtainTargetTimer = null;
         _curtainTravelTimer?.Dispose();
         _curtainTravelTimer = null;
-        _actionConfirmTimer?.Dispose();
-        _actionConfirmTimer = null;
         DrawerSpecAdvancedGroups.Clear();
         DrawerSpecAdvancedActions.Clear();
         DrawerMetricTiles.Clear();
@@ -1463,7 +1586,20 @@ public partial class MainViewModel : ObservableObject
         {
             if (device.IsCurtainLike)
             {
-                await _client.SetCurtainAsync(device.TargetDid, device.IsOn, device.CurtainSchema);
+                if (device.CurtainSchema is { IsMultiMotor: true } multi)
+                {
+                    // 有总控时总控自己会带动两条；没有总控就逐条下发，卡片开关才是「整台」
+                    var motor = device.IsOn ? MijiaClient.CurtainOpen : MijiaClient.CurtainClose;
+                    var targets = multi.HasPrimary
+                        ? multi.Channels.Where(c => c.IsPrimary).ToList()
+                        : multi.Channels.ToList();
+                    foreach (var ch in targets)
+                        await _client.SetCurtainMotorAsync(device.TargetDid, motor, ch);
+                }
+                else
+                {
+                    await _client.SetCurtainAsync(device.TargetDid, device.IsOn, device.CurtainSchema);
+                }
             }
             else if (device.HasActionPower)
             {
@@ -1810,7 +1946,11 @@ public partial class MainViewModel : ObservableObject
             _detailDevice.AcTargetTempSink = null;
             _detailDevice.BathTargetTempSink = null;
             _detailDevice.WaterHeaterTargetTempSink = null;
+            if (_curtainChannelHandler != null)
+                _detailDevice.CurtainChannelTargetEdited -= _curtainChannelHandler;
         }
+        foreach (var timer in _curtainChannelTimers.Values) timer.Dispose();
+        _curtainChannelTimers.Clear();
         _detailDevice = device;
         // 目标温度步进器写进来的绝对值交给这里校准并下发（设备自己不知道网络那层）
         device.AcTargetTempSink = temp => _ = ApplyAcTargetTempAsync(device, temp);
@@ -1852,6 +1992,12 @@ public partial class MainViewModel : ObservableObject
                 ScheduleCurtainTravelSave(device);
         };
         device.PropertyChanged += _detailHandler;
+        _curtainChannelHandler = channel =>
+        {
+            if (_loadingDetail || _applyingStates || _curtainTargetSyncing) return;
+            ScheduleCurtainChannelTargetCommit(device, channel);
+        };
+        device.CurtainChannelTargetEdited += _curtainChannelHandler;
         _ = LoadDetailAsync(device);
     }
 
@@ -1909,7 +2055,24 @@ public partial class MainViewModel : ObservableObject
             {
                 // 只在本次会话第一次打开时读一次初值；之后画面只认点击后的本地动画，
                 // 不再让云端的开合度回填（设备往往要到停稳才上报，读数会落后一大截）。
-                if (!device.CurtainPositionInitialized)
+                if (device.CurtainSchema is { IsMultiMotor: true } multi)
+                {
+                    // 多电机：总控与每条分控各读一次，哪条没读过就补哪条
+                    foreach (var ch in multi.Channels)
+                    {
+                        if (!ch.PositionInitialized && ch.HasPosition)
+                        {
+                            var pos = await client.GetCurtainPositionAsync(device.TargetDid, ch);
+                            if (!ch.PositionInitialized && pos is { } p)
+                            {
+                                ch.CurtainPosition = p;
+                                ch.PositionInitialized = true;
+                            }
+                        }
+                        if (ch.HasTarget) SetCurtainChannelTargetSilently(ch, ch.CurtainPosition);
+                    }
+                }
+                else if (!device.CurtainPositionInitialized)
                 {
                     var pos = await client.GetCurtainPositionAsync(device.TargetDid, device.CurtainSchema);
                     // 读的时候用户可能已经点了开 / 关：动画已经接手，别再拿旧读数覆盖
@@ -2313,6 +2476,7 @@ public partial class MainViewModel : ObservableObject
         Dictionary<(string Did, int Siid, int Piid), object?> map)
     {
         if (!ReferenceEquals(DrawerDevice, device)) return;
+        var networkRatio = EnergyScaleStore.RatioOf(ScaleKind.Network, device.TargetDid);
         foreach (var tile in DrawerMetricTiles)
         {
             // 累计计数器不可信时改走云端今日电量：显示口径和标题一起换，别让「0.01 度」继续挂着
@@ -2346,7 +2510,7 @@ public partial class MainViewModel : ObservableObject
             }
             if (!map.TryGetValue((device.TargetDid, tile.Def.Siid, tile.Def.Piid), out var raw) || raw == null)
                 continue;
-            tile.ValueText = CardMetricsCatalog.FormatRaw(tile.Def, raw);
+            tile.ValueText = CardMetricsCatalog.FormatRaw(tile.Def, raw, networkRatio);
             // 路由器卡片先收起；第一项真读数到了再露出来
             if (tile.ValueText != "—") tile.IsVisible = true;
         }
@@ -2755,7 +2919,7 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>无入参动作先要点一次「确认执行」，4 秒内不确认自动撤回。</summary>
+    /// <summary>无入参动作点一次就直接下发。</summary>
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task RunSpecActionAsync(SpecActionVm? action)
     {
@@ -2767,17 +2931,6 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        if (!action.IsConfirming)
-        {
-            action.IsConfirming = true;
-            _actionConfirmTimer?.Dispose();
-            _actionConfirmTimer = DispatcherTimer.RunOnce(() => action.IsConfirming = false,
-                TimeSpan.FromSeconds(4));
-            return;
-        }
-
-        _actionConfirmTimer?.Dispose();
-        action.IsConfirming = false;
         if (action.IsBusy) return;
         action.IsBusy = true;
         d.PendingUntilMs = Environment.TickCount64 + SuppressMs;
@@ -3414,19 +3567,55 @@ public partial class MainViewModel : ObservableObject
         CameraSecurityHint = probe.SecurityHint;
     }
 
-    private async Task CopyTextAsync(string text)
+    /// <summary>写剪贴板；返回是否写成功，界面按这个决定要不要闪「已复制」。</summary>
+    private async Task<bool> CopyTextAsync(string text)
     {
         try
         {
             var window = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
             if (window?.Clipboard is { } clipboard)
+            {
                 await clipboard.SetTextAsync(text);
-            else
-                Log("写剪贴板失败：找不到主窗口");
+                return true;
+            }
+
+            Log("写剪贴板失败：找不到主窗口");
+            return false;
         }
         catch (Exception ex)
         {
             Log($"写剪贴板失败：{ex.Message}");
+            return false;
+        }
+    }
+
+    // ===== 设备信息：型号 / 设备 ID 点一下复制（报问题时直接贴给维护者） =====
+
+    /// <summary>型号那一行刚复制过，行上闪一会儿「已复制」。</summary>
+    [ObservableProperty] private bool _copiedModel;
+
+    /// <summary>设备 ID 那一行刚复制过。</summary>
+    [ObservableProperty] private bool _copiedDid;
+
+    [RelayCommand]
+    private Task CopyDeviceModel() => CopyDeviceInfoAsync(DrawerDevice?.Model, v => CopiedModel = v);
+
+    [RelayCommand]
+    private Task CopyDeviceDid() => CopyDeviceInfoAsync(DrawerDevice?.Did, v => CopiedDid = v);
+
+    private async Task CopyDeviceInfoAsync(string? text, Action<bool> setFlash)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        if (!await CopyTextAsync(text)) return;
+
+        setFlash(true);
+        try
+        {
+            await Task.Delay(1500);
+        }
+        finally
+        {
+            setFlash(false);
         }
     }
 
@@ -4071,6 +4260,18 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task CurtainCloseAsync() => SendCurtainMotorAsync(MijiaClient.CurtainClose, "关闭");
 
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task CurtainChannelOpenAsync(CurtainChannel? channel) =>
+        SendCurtainMotorAsync(MijiaClient.CurtainOpen, "打开", channel);
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task CurtainChannelPauseAsync(CurtainChannel? channel) =>
+        SendCurtainMotorAsync(MijiaClient.CurtainPause, "暂停", channel);
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task CurtainChannelCloseAsync(CurtainChannel? channel) =>
+        SendCurtainMotorAsync(MijiaClient.CurtainClose, "关闭", channel);
+
     /// <summary>阀门：按水路说话——通水 / 断水，别让人对着「打开 / 关闭」猜哪边出水。</summary>
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task ValveWaterOnAsync() =>
@@ -4135,52 +4336,77 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>窗帘 / 开窗器电机三键共用：0 停 / 1 开 / 2 关，同一设备由 IsBusy 拦连点。</summary>
-    private async Task SendCurtainMotorAsync(int motor, string label)
+    /// <summary>
+    /// 窗帘 / 开窗器电机三键共用：0 停 / 1 开 / 2 关，同一设备由 IsBusy 拦连点。
+    /// <paramref name="channel"/> 为空时走整体控制：单机就是整台，多电机有总控发总控、
+    /// 没总控就逐条分控一起发；每条电机各跑各的本地动画与停稳等待，互不打断。
+    /// </summary>
+    private async Task SendCurtainMotorAsync(int motor, string label, CurtainChannel? channel = null)
     {
-        if (_client == null || DrawerDevice is not { IsCurtainLike: true } d || !d.IsOnline)
+        if (_client is not { } client || DrawerDevice is not { IsCurtainLike: true } d || !d.IsOnline)
         {
             Log("窗帘 / 开窗器离线或未选中，指令未下发");
             return;
         }
+        if (channel != null && (!ReferenceEquals(channel.Owner, d) || !d.CurtainChannels.Contains(channel))) return;
         if (d.IsBusy) return;
+
+        var targets = new List<(ICurtainMotorState State, CurtainChannel? Channel)>();
+        if (channel != null) targets.Add((channel, channel));
+        else if (d.CurtainSchema is { IsMultiMotor: true } multi)
+        {
+            // 有总控：总控会同时带动两条分控；没有总控：两条分别下发
+            var list = multi.HasPrimary ? multi.Channels.Where(c => c.IsPrimary) : multi.Channels;
+            foreach (var c in list) targets.Add((c, c));
+        }
+        else targets.Add((d, null));
+
         d.IsBusy = true;
-
-        var before = d.CurtainPosition;
-        // 有当前位置回读的型号才等停稳；没有的只能按本地动画收口
-        var canTrack = d.CurtainSchema is { HasPosition: true };
-        // 先把画面动起来，不等云端回包：点击的手感是即时的
-        if (motor == MijiaClient.CurtainPause)
-        {
-            var wasMoving = _curtainAnimator.IsRunning(d.TargetDid);
-            _curtainAnimator.Pause(d);
-            // 运动中按暂停：等电机停稳上报真实位置，别让出发前的旧读数把画面拽回去
-            if (wasMoving && canTrack)
-                CurtainSettle.Arm(d, (int)Math.Round(d.CurtainPosition), paused: true, Environment.TickCount64);
-        }
-        else
-        {
-            var target = motor == MijiaClient.CurtainOpen ? 100 : 0;
-            SetCurtainTargetSilently(d, target);
-            _curtainAnimator.Start(d, target, holdMotion: canTrack);
-            if (canTrack) CurtainSettle.Arm(d, target, paused: false, Environment.TickCount64);
-            AccelerateCurtainStateSync(d);
-        }
-
         try
         {
-            await _client.SetCurtainMotorAsync(d.TargetDid, motor, d.CurtainSchema);
-            Log($"{d.Name} {d.CurtainPanelTitle} → {label}");
-        }
-        catch (Exception ex)
-        {
-            if (motor != MijiaClient.CurtainPause)
+            foreach (var (state, ch) in targets)
             {
-                _curtainAnimator.Restore(d, before);
-                SetCurtainTargetSilently(d, before);
+                var before = state.CurtainPosition;
+                // 有当前位置回读的电机才等停稳；没有的只能按本地动画收口
+                var canTrack = ch?.HasPosition ?? (d.CurtainSchema is { HasPosition: true });
+                // 先把画面动起来，不等云端回包：点击的手感是即时的
+                if (motor == MijiaClient.CurtainPause)
+                {
+                    var wasMoving = _curtainAnimator.IsRunning(state.MotorKey);
+                    _curtainAnimator.Pause(state);
+                    // 运动中按暂停：等电机停稳上报真实位置，别让出发前的旧读数把画面拽回去
+                    if (wasMoving && canTrack)
+                        CurtainSettle.Arm(state, (int)Math.Round(state.CurtainPosition), paused: true,
+                            Environment.TickCount64);
+                }
+                else
+                {
+                    var target = motor == MijiaClient.CurtainOpen ? 100 : 0;
+                    if (ch != null) SetCurtainChannelTargetSilently(ch, target);
+                    else SetCurtainTargetSilently(d, target);
+                    _curtainAnimator.Start(state, target, holdMotion: canTrack);
+                    if (canTrack) CurtainSettle.Arm(state, target, paused: false, Environment.TickCount64);
+                    AccelerateCurtainStateSync(d);
+                }
+
+                try
+                {
+                    if (ch != null) await client.SetCurtainMotorAsync(d.TargetDid, motor, ch);
+                    else await client.SetCurtainMotorAsync(d.TargetDid, motor, d.CurtainSchema);
+                    Log($"{d.Name} {ch?.Label ?? d.CurtainPanelTitle} → {label}");
+                }
+                catch (Exception ex)
+                {
+                    if (motor != MijiaClient.CurtainPause)
+                    {
+                        _curtainAnimator.Restore(state, before);
+                        if (ch != null) SetCurtainChannelTargetSilently(ch, before);
+                        else SetCurtainTargetSilently(d, before);
+                    }
+                    CurtainSettle.Clear(state);
+                    Log($"{ch?.Label ?? d.CurtainPanelTitle}控制失败：{ex.Message}");
+                }
             }
-            CurtainSettle.Clear(d);
-            Log($"{d.CurtainPanelTitle}控制失败：{ex.Message}");
         }
         finally
         {
@@ -4262,6 +4488,64 @@ public partial class MainViewModel : ObservableObject
     {
         _curtainTargetSyncing = true;
         try { device.CurtainTarget = Math.Clamp(value, 0.0, 100.0); }
+        finally { _curtainTargetSyncing = false; }
+    }
+
+    /// <summary>分控滑杆停 500ms 再提交一次目标开合度，拖动过程中不连发请求。</summary>
+    private void ScheduleCurtainChannelTargetCommit(MijiaDevice device, CurtainChannel channel)
+    {
+        if (!channel.CanSetPosition) return;
+        if (_curtainChannelTimers.TryGetValue(channel, out var old)) old.Dispose();
+        _curtainChannelTimers[channel] = DispatcherTimer.RunOnce(() =>
+        {
+            _curtainChannelTimers.Remove(channel);
+            _ = CommitCurtainChannelTargetAsync(device, channel);
+        }, TimeSpan.FromMilliseconds(500));
+    }
+
+    /// <summary>把某条分控滑杆的开合度写进它自己的 target-position，停稳回填口径与单机一致。</summary>
+    private async Task CommitCurtainChannelTargetAsync(MijiaDevice device, CurtainChannel channel)
+    {
+        if (_client is not { } client || !channel.CanSetPosition || !device.IsOnline) return;
+        if (!ReferenceEquals(device, DrawerDevice) || device.IsBusy) return;
+        // 规格重建过就换成了新通道对象：旧滑杆的防抖提交不能再发出去
+        if (!device.CurtainChannels.Contains(channel)) return;
+
+        var target = (int)Math.Round(Math.Clamp(channel.CurtainTarget, 0, 100));
+        SetCurtainChannelTargetSilently(channel, target);
+        var before = channel.CurtainPosition;
+        if (Math.Abs(target - before) < 1 && !_curtainAnimator.IsRunning(channel.MotorKey)) return;
+
+        device.IsBusy = true;
+        var canTrack = channel.HasPosition;
+        _curtainAnimator.Start(channel, target, holdMotion: canTrack);
+        if (canTrack) CurtainSettle.Arm(channel, target, paused: false, Environment.TickCount64);
+        AccelerateCurtainStateSync(device);
+
+        try
+        {
+            await client.SetCurtainPositionAsync(device.TargetDid, target, channel);
+            Log($"{device.Name} {channel.Label} → {target}%");
+        }
+        catch (Exception ex)
+        {
+            _curtainAnimator.Restore(channel, before);
+            CurtainSettle.Clear(channel);
+            SetCurtainChannelTargetSilently(channel, before);
+            Log($"{channel.Label}开合度设置失败：{ex.Message}");
+        }
+        finally
+        {
+            device.IsBusy = false;
+            UpdateStats();
+        }
+    }
+
+    /// <summary>程序化改分控滑杆：打开 / 关闭、停稳回填、初值回填都不触发反向下发。</summary>
+    private void SetCurtainChannelTargetSilently(CurtainChannel channel, double value)
+    {
+        _curtainTargetSyncing = true;
+        try { channel.CurtainTarget = Math.Clamp(value, 0.0, 100.0); }
         finally { _curtainTargetSyncing = false; }
     }
 }

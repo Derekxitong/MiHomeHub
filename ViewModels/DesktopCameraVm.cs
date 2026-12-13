@@ -5,6 +5,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -1303,15 +1304,21 @@ public partial class DesktopCameraVm : DesktopZoneVm
     /// <summary>
     /// 换摄像头浮层的候选：每次打开都重建，设备表换代后名称 / 房间也能跟上。
     /// 当前项按这块卡实际在看的那台标，不是全局默认那台。
+    /// 先后跟监控大屏一致：大屏「布局」里拖出来的次序就是这里的次序，
+    /// 大屏上没有的（例如首页把设备隐藏了）接在后面，仍按设备表原有的先后。
     /// </summary>
     public void ReloadCameraPicks()
     {
         var current = _camera?.Did ?? "";
-        CameraPicks.Clear();
+
+        var index = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var camera in Main.CamerasInWallOrder) index[camera.Did] = index.Count;
+
+        var picks = new List<CameraPickItem>();
         foreach (var option in Main.CameraOptions)
         {
             var did = option.Value as string ?? "";
-            CameraPicks.Add(new CameraPickItem
+            picks.Add(new CameraPickItem
             {
                 Label = option.Label,
                 Meta = option.Meta,
@@ -1319,6 +1326,10 @@ public partial class DesktopCameraVm : DesktopZoneVm
                 IsCurrent = did.Length > 0 && did == current,
             });
         }
+
+        CameraPicks.Clear();
+        foreach (var pick in picks.OrderBy(p => index.TryGetValue(p.Did, out var rank) ? rank : int.MaxValue))
+            CameraPicks.Add(pick);
 
         OnPropertyChanged(nameof(ShowCameraPicker));
         OnPropertyChanged(nameof(CameraPickTip));

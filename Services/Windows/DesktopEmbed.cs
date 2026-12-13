@@ -241,6 +241,57 @@ internal static class DesktopEmbed
     }
 
     /// <summary>
+    /// 桌面壳抢到前台时立刻回调（<c>EVENT_SYSTEM_FOREGROUND</c>）。
+    /// <para>
+    /// Win10 上点一下桌面就会激活 Progman，激活会把整条桌面带抬到卡片之上 —— 卡片被壁纸盖住，
+    /// 要等 150ms 的兜底巡检才抬回来，用户看到的就是「点一下桌面，组件闪一下」。
+    /// 这个钩子比巡检早得多：激活一发生就回调，抬回动作跟着同一轮输入完成，基本赶在合成之前。
+    /// </para>
+    /// <para>回调在装钩子的线程（UI 线程）上执行，可以直接做 SetWindowPos。</para>
+    /// </summary>
+    public static void WatchShellActivation(Action onShellForeground)
+    {
+        if (OperatingSystem.IsMacOS()) return;
+
+        _onShellForeground = onShellForeground;
+        if (_foregroundHook != nint.Zero) return;
+
+        try
+        {
+            _foregroundProc = OnForegroundChanged;
+            _foregroundHook = DesktopNative.SetWinEventHook(
+                DesktopNative.EVENT_SYSTEM_FOREGROUND, DesktopNative.EVENT_SYSTEM_FOREGROUND,
+                nint.Zero, _foregroundProc, 0, 0,
+                DesktopNative.WINEVENT_OUTOFCONTEXT | DesktopNative.WINEVENT_SKIPOWNPROCESS);
+        }
+        catch
+        {
+            // 钩子装不上只是少一层即时兜底，150ms 巡检仍然在
+            _foregroundHook = nint.Zero;
+        }
+
+        DesktopLog.Write(_foregroundHook == nint.Zero
+            ? "foreground hook install → failed"
+            : "foreground hook install → ok");
+    }
+
+    private static nint _foregroundHook;
+    private static DesktopNative.WinEventProc? _foregroundProc;
+    private static Action? _onShellForeground;
+
+    private static void OnForegroundChanged(nint hook, uint eventType, nint hwnd,
+        int idObject, int idChild, uint thread, uint time)
+    {
+        if (hwnd == nint.Zero || _onShellForeground is not { } callback) return;
+
+        // 只认桌面壳（Progman / 图标与壁纸 WorkerW）；别的程序抢前台跟卡片层级无关
+        if (!IsShellDesktopWindow(hwnd)) return;
+
+        try { callback(); }
+        catch (Exception ex) { Debug.WriteLine($"[desktop] 前台变化后抬回桌面带失败: {ex.Message}"); }
+    }
+
+    /// <summary>
     /// 最上面那扇**真的在屏上**的桌面壳窗（Progman / 图标 WorkerW / 壁纸 WorkerW）。找不到返回 0。
     /// <para>
     /// 只认可见且非空的壳窗：不少程序（截图 / 录屏 / 输入法 / 远控工具）会随手建一批隐藏的

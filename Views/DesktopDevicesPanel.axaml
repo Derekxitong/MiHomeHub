@@ -48,18 +48,6 @@
             <Setter Property="Foreground" Value="{DynamicResource DskText2Brush}" />
         </Style>
 
-        <!-- 卡片「更多」按钮的方底与图标淡出都走全局样式（透明容器 + 悬停图标让位），
-             这里只按玻璃卡面提亮三个点的颜色，不再另铺底色或描边。 -->
-        <!-- 三个点：全局那档是 Text2Brush（带灰的蓝灰），压在半透明玻璃卡面上偏暗发脏 ——
-             分区里改用白色带透明度那档 DskText2Brush，自身悬停再上一档到纯白。
-             与 DevName / DevMeta 同一条思路。 -->
-        <Style Selector="ctl|DeviceCardButton.DevCard ctl|DeviceMoreButton.MoreBtn">
-            <Setter Property="Foreground" Value="{DynamicResource DskText2Brush}" />
-        </Style>
-        <Style Selector="ctl|DeviceCardButton.DevCard ctl|DeviceMoreButton.MoreBtn:pointerover">
-            <Setter Property="Foreground" Value="{DynamicResource DskTextBrush}" />
-        </Style>
-
         <!-- 电源键：底色同样半透明，实心深色在磨砂玻璃上会像一块黑板 -->
         <Style Selector="ctl|DevicePowerButton.Power /template/ Border#Disc">
             <Setter Property="Background" Value="{DynamicResource DskSwitchBrush}" />

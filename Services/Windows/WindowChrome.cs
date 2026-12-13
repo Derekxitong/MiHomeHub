@@ -131,4 +131,51 @@ internal static class WindowChrome
         var noBorder = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
         DesktopNative.DwmSetWindowAttribute(hwnd, DesktopNative.DWMWA_BORDER_COLOR, ref noBorder, sizeof(int));
     }
+
+    /// <summary>
+    /// 独立窗体的「去脏边」：把 DWM 那圈系统描边关掉；自绘整张卡片的弹窗顺手收回系统圆角。
+    ///
+    /// <para>
+    /// 这些窗口要么是 <c>SystemDecorations=None</c>（圆角、投影、描边全由 Avalonia 画），要么是
+    /// <c>ExtendClientAreaToDecorationsHint</c>（系统外框还在、只是被内容盖住），它们从来没走过
+    /// <see cref="EnsureClean"/>，<c>DWMWA_BORDER_COLOR</c> 就停在系统默认值 ——
+    /// Win11 拿壁纸去饱和调出 1px 灰边，壁纸越鲜艳这圈越脏，窗边看起来像糊了一条灰线。
+    /// </para>
+    ///
+    /// <para>
+    /// 只有自绘卡片窗才收 <c>DWMWCP_ROUND</c>：ROUND 本身会顺带要一圈系统阴影（贴桌面的小卡片上很显脏），
+    /// 而它的圆角本来就在透明留白里、收不收都一样；独立画面窗要靠 ROUND 收那 8 DIP 圆角，动了会变直角。
+    /// </para>
+    /// </summary>
+    /// <param name="selfDrawn">整张卡片自绘（<c>SystemDecorations=None</c>）时传 true。</param>
+    public static void ApplyStandaloneChrome(nint hwnd, bool selfDrawn)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        if (hwnd == nint.Zero || !DesktopNative.IsWindow(hwnd)) return;
+
+        if (selfDrawn)
+        {
+            var corner = DesktopNative.DWMWCP_DONOTROUND;
+            DesktopNative.DwmSetWindowAttribute(hwnd, DesktopNative.DWMWA_WINDOW_CORNER_PREFERENCE,
+                ref corner, sizeof(int));
+        }
+
+        // 描边一律不要：这圈线由 DWM 拿壁纸去饱和合成，给它什么颜色出来都是发灰的脏边
+        // （给它主窗的 WindowLineBrush 也一样）。所有独立窗的「窗口边」都改由自绘 1px 线来画：
+        // 弹窗画在卡片上，画面窗画在窗口最外层。
+        var noBorder = DesktopNative.DWMWA_COLOR_NONE;
+        DesktopNative.DwmSetWindowAttribute(hwnd, DesktopNative.DWMWA_BORDER_COLOR, ref noBorder, sizeof(int));
+    }
+
+    /// <summary>
+    /// 描边色会被 <c>SetWindowPos(SWP_FRAMECHANGED)</c> 重算非客户区时重置回系统默认，
+    /// 而 Avalonia 在换状态（最大化 / 最小化还原 / 扩展客户区重排）时可能来这么一次。
+    /// 所以统一排到本轮消息处理之后再补，绝不在 <c>WM_SIZE</c> 的调用栈里反向调 DWM。
+    /// </summary>
+    public static void RequestStandaloneChrome(nint hwnd, bool selfDrawn)
+    {
+        if (!OperatingSystem.IsWindows() || hwnd == nint.Zero) return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyStandaloneChrome(hwnd, selfDrawn),
+            Avalonia.Threading.DispatcherPriority.Background);
+    }
 }

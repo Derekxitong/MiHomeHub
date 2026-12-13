@@ -60,7 +60,16 @@ internal static class RoomVerifyProbe
             W("");
             W($"家庭：{home.Name} id={home.Id}");
             W($"  房间 {home.Rooms.Count} 个，房间表 did {roomDids.Count} 个");
+            // 逐个房间列出 did 数与灯组 did：灯组到底归在哪间房、是不是按成员推的，一眼对上
+            foreach (var room in home.Rooms)
+            {
+                var groups = room.Dids.Where(x => x.StartsWith("group.", StringComparison.OrdinalIgnoreCase)).ToList();
+                W($"    [{room.Name}] did={room.Dids.Count} 灯组={string.Join(",", groups)}");
+            }
             W($"  设备列表 {devices.Count} 台，其中未分配房间 {missing.Count} 台");
+            // 灯组最终落在哪间房：核对 AssignRooms 是取了组自己的房间还是按成员推的
+            foreach (var g in devices.Where(d => d.IsGroup))
+                W($"    灯组最终房间：{g.Name} → {g.RoomName}（成员 {string.Join(",", g.GroupMembers)}）");
 
             foreach (var d in missing)
                 unassignedAll.Add($"{home.Name}\t{d.Did}\t{d.Model}\t{d.Name}");
@@ -92,5 +101,9 @@ internal static class RoomVerifyProbe
     }
 
     private static void Finish(string dir)
-        => File.WriteAllText(Path.Combine(dir, "summary.txt"), Sb.ToString());
+    {
+        // 存储整理可能在跑探针期间把刚建的空目录清掉，落盘前再补一次
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "summary.txt"), Sb.ToString());
+    }
 }

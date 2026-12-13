@@ -14,6 +14,12 @@ public partial class SettingsDialogView : UserControl
     public SettingsDialogView()
     {
         InitializeComponent();
+        // 显示器可能随时插拔：每次打开设置按当下的屏重建「小窗屏幕」候选
+        Loaded += (_, _) =>
+        {
+            if (DataContext is MainViewModel vm && TopLevel.GetTopLevel(this)?.Screens is { } screens)
+                vm.ReloadCameraAlertScreens(screens.All);
+        };
     }
 
     /// <summary>顶部 Tab 切换：Tag 即分栏序号，点哪个就切到哪一栏。</summary>

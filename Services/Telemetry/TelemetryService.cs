@@ -28,10 +28,10 @@ internal sealed class TelemetryConfig
 {
     /// <summary>
     /// 用户是否在设置里打开了「匿名使用统计」。
-    /// Windows 由安装界面的勾选决定（默认开）；macOS 没有安装引导，首次运行默认开启。
-    /// 之后一律跟随设置里的开关。
+    /// 首次运行（便携版、安装前先跑起来）默认开启，安装界面的勾选也会落到这里；
+    /// 用户自己拨过开关之后一律跟随设置。
     /// </summary>
-    public bool Enabled { get; set; }
+    public bool Enabled { get; set; } = TelemetryService.DefaultEnabled;
     /// <summary>
     /// 开关是否已经定过（用户在设置里拨动、安装器写入首次默认、或 macOS 首次运行补的默认）。
     /// 缺字段的老文件、以及主程序为了存 deviceId 自动生成的配置都算「没选择过」，
@@ -55,12 +55,15 @@ internal sealed class TelemetryConfig
 }
 
 /// <summary>
-/// 可选匿名使用统计：Windows 安装时默认开启、macOS 首次运行默认开启，
+/// 可选匿名使用统计：主界面首次运行、Windows 安装、macOS 首次运行都默认开启，
 /// 关掉后不再上报；只报「发生了什么」（启动、登录、设备规模、控制成败、更新链路），
 /// 不报账号、家庭/设备名称、令牌、地址等可识别信息。
 /// </summary>
 internal static class TelemetryService
 {
+    /// <summary>没有经过任何选择时的初始开关：默认开启，用户可随时在设置里关掉。</summary>
+    public const bool DefaultEnabled = true;
+
     /// <summary>
     /// 默认不内置任何上报地址：开源版本不带私有后台，地址由本机配置
     /// （<c>telemetry.json</c> 的 <c>Endpoint</c> 或环境变量 <c>MIHOMEHUB_TELEMETRY_ENDPOINT</c>）提供；
@@ -69,6 +72,8 @@ internal static class TelemetryService
     public const string DefaultEndpoint = "";
 
     private const int BatchSize = 20;
+    /// <summary>未配置上报地址时队列只进不出，留一个上限防止长时间运行白占内存。</summary>
+    private const int MaxQueuedEvents = 200;
     private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(8);
 
@@ -251,8 +256,15 @@ internal static class TelemetryService
         lock (Gate)
         {
             Queue.Enqueue(evt);
+            TrimQueueLocked();
         }
         MaybeFlush();
+    }
+
+    /// <summary>队列超上限就丢最老的（调用方需持有 <see cref="Gate"/>）。</summary>
+    private static void TrimQueueLocked()
+    {
+        while (Queue.Count > MaxQueuedEvents) Queue.Dequeue();
     }
 
     /// <summary>
@@ -312,6 +324,7 @@ internal static class TelemetryService
             });
         }
         Rollups.Clear();
+        TrimQueueLocked();
     }
 
     public static void SetEnabled(bool on)
@@ -533,7 +546,11 @@ internal static class TelemetryService
                 cfg = JsonSerializer.Deserialize<TelemetryConfig>(File.ReadAllText(ConfigFile), Json) ?? cfg;
             }
         }
-        catch { /* 配置损坏按默认（关闭）处理 */ }
+        catch { /* 配置损坏按默认处理 */ }
+
+        // 没做过选择的文件（主程序存 deviceId 自动生成的、老文件缺字段、以及以前按旧默认写下的 false）
+        // 一律按新的初始开关来，不然「默认开启」会被一份自动生成的 false 吃掉
+        if (!cfg.ChoiceSaved) cfg.Enabled = DefaultEnabled;
 
         // 地址与编号来自 MiHomeHub.settings.json（与本应用更新后台同一套），不写进 telemetry.json、也不内置默认值
         var settings = AppSettings.Current;

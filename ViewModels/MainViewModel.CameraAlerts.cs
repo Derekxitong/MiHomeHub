@@ -85,14 +85,43 @@ public partial class MainViewModel
             return;
         }
 
+        // 设置里选了「画面小窗」：直接把这台的实时画面弹到右下角，不再另弹一张消息卡
+        if (CameraAlertView == AppSettingsStore.CameraAlertViewWindow)
+        {
+            OpenAlertWindow(device, ev);
+            return;
+        }
+
         HotkeyToast.Show(
             $"{device.Name} · {ev.TypeText}",
             $"{ev.TimeText} 检测到{ev.TypeText}",
             HotkeyToastKind.Alert,
             HotkeyToastGlyph.Camera,
             () => OpenCloudReviewFromAlert(device, ev),
-            CameraAlertPersistent,
+            AppSettingsStore.EffectiveCameraAlertDismissSeconds,
             thumb);
+    }
+
+    /// <summary>
+    /// 告警直接弹实时画面：一台一扇小窗，已经在开就只叫到前面、不重开。
+    /// 抽屉里正播着这台就先让位，同一个摄像头只解一路。
+    /// </summary>
+    private void OpenAlertWindow(MijiaDevice device, CameraCloudEvent? ev)
+    {
+        // 事件上报后设备表可能已换代，按 did 取当前实例
+        var d = _allDevices.FirstOrDefault(x => x.Did == device.Did) ?? device;
+        if (!d.IsCamera) return;
+
+        HookCameraWindowHost();
+        if (DrawerDevice?.Did == d.Did && (IsCameraLive || IsCameraConnecting)) StopCameraLiveCore("");
+
+        // 迷你窗只放两行字：顶上名字、底上时间与事件；「查看详情」直接进这台的云回看并定位到该事件
+        var body = ev is null
+            ? $"{DateTime.Now:HH:mm:ss} 告警测试"
+            : $"{ev.TimeText} 检测到{ev.TypeText}";
+        var detail = ev is null ? null : (Action)(() => OpenCloudReviewFromAlert(d, ev));
+        CameraPlayerHost.Open(this, d, alert: new CameraAlertNotice(d.Name, body, detail));
+        Log(ev == null ? $"{d.Name}：告警弹实时画面迷你窗" : $"{d.Name}：{ev.TypeText} 告警弹实时画面迷你窗");
     }
 
     private void StopCameraEventWatch()
@@ -101,15 +130,6 @@ public partial class MainViewModel
         _cameraEventWatch = null;
     }
 
-    /// <summary>摄像头告警自己的常驻设置：-1 跟随全局 / 0 常驻 / 1 五秒消失。</summary>
-    private bool CameraAlertPersistent =>
-        CameraAlertDismiss switch
-        {
-            0 => true,
-            1 => false,
-            _ => !AppSettingsStore.ToastAutoDismiss
-        };
-
     /// <summary>
     /// 弹一条演示告警：让用户（和联调时）立刻看到真实告警长什么样。
     /// 有摄像头就点开那台，没有就只展示样式、点击不动作。
@@ -117,6 +137,14 @@ public partial class MainViewModel
     public void ShowDemoCameraAlert()
     {
         var cam = _allDevices.FirstOrDefault(x => x.IsCamera);
+
+        // 选了画面小窗就按真实告警来：直接弹那台的小窗；一台摄像头都没有时退回消息卡
+        if (CameraAlertView == AppSettingsStore.CameraAlertViewWindow && cam is not null)
+        {
+            OpenAlertWindow(cam, null);
+            return;
+        }
+
         var name = cam?.Name ?? "摄像头";
         HotkeyToast.Show(
             $"{name} · 有人",
@@ -124,7 +152,7 @@ public partial class MainViewModel
             HotkeyToastKind.Alert,
             HotkeyToastGlyph.Camera,
             cam is { } target ? () => OpenCloudReviewFromAlert(target, null) : null,
-            CameraAlertPersistent);
+            AppSettingsStore.EffectiveCameraAlertDismissSeconds);
         Log("已弹出摄像头告警示例提示");
     }
 

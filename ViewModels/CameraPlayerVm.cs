@@ -80,14 +80,37 @@ public partial class CameraPlayerVm : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsReview))]
     [NotifyPropertyChangedFor(nameof(ShowReviewCameraPicker))]
+    [NotifyPropertyChangedFor(nameof(ShowActionBar))]
     private CameraReviewVm? _review;
 
     /// <summary>这扇窗现在显示的是回看内容，不是实时画面。</summary>
     public bool IsReview => Review != null;
 
+    /// <summary>底部那排功能键只在实时画面里出现：回看时那排键回到顶栏右侧，迷你告警窗整条不要。</summary>
+    public bool ShowActionBar => !IsAlertMini && !IsReview;
+
     // ===== 标题与画面状态 =====
 
     [ObservableProperty] private string _cameraWindowTitle = "实时画面";
+
+    // ===== 告警迷你窗 =====
+
+    /// <summary>
+    /// 这一扇是告警直接弹出来的迷你窗：顶栏收成一行名字 + 关闭，画面上的镜头 / 云台 / 播放键都不出现，
+    /// 底部只留一条事件信息和「查看详情」。手动打开的窗一律是 false。
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowActionBar))]
+    private bool _isAlertMini;
+
+    /// <summary>迷你窗顶上那行：摄像头名字。</summary>
+    [ObservableProperty] private string _alertHead = "";
+
+    /// <summary>迷你窗底部那条：时间 + 检测到什么。</summary>
+    [ObservableProperty] private string _alertBody = "";
+
+    /// <summary>点「查看详情」时由宿主接的回调（一般是打开这台的云回看并定位到该事件）。</summary>
+    public Action? AlertDetail { get; set; }
 
     /// <summary>画面已经解出帧、正在播。</summary>
     [ObservableProperty] private bool _isCameraLive;
@@ -841,6 +864,23 @@ public partial class CameraPlayerVm : ObservableObject
     /// <summary>回看页右上角的「实时」：切回这一路的实时画面。</summary>
     [RelayCommand]
     private void ExitReview() => ShowLive();
+
+    // ===== 投到桌面 =====
+
+    /// <summary>
+    /// 顶栏（以及监控大屏每一格）的「桌面」：把这一台摆成桌面上的一块监控卡，
+    /// 关掉这扇窗也能在桌面接着看；桌面上已经有它时摆回空位、翻到前面，不再叠一块。
+    /// </summary>
+    [RelayCommand]
+    private void AddToDesktop()
+    {
+        if (DesktopHost.AddCameraToDesktop(_device) == null)
+        {
+            ShowToast("桌面组件还没准备好，稍后再试");
+            return;
+        }
+        ShowToast("已添加到桌面监控卡");
+    }
 
     // ===== 截图 =====
 

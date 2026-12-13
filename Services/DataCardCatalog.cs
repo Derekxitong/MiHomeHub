@@ -46,7 +46,7 @@ public static class DataCardCatalog
         new DataCardDef(Temp, "温度", "室内温度曲线与舒适度", "℃", "#FFC07A", false),
         new DataCardDef(Hum, "湿度", "室内湿度曲线", "%", "#8FD9FF", false),
         new DataCardDef(Power, "用电", "用电量与用电趋势", "kWh", "#B3A6FF", false),
-        new DataCardDef(Water, "用水", "热水器、净水器的用水量", "L", "#5FB4FF", false),
+        new DataCardDef(Water, "用水", "热水器、净水器的用水量", "m³", "#5FB4FF", false),
         new DataCardDef(Gas, "用气", "燃气热水器的用气量", "m³", "#FFB066", false),
         new DataCardDef(Tds, "水质", "净水器出水 TDS", "ppm", "#7BE3C4", false),
         new DataCardDef(Scale, "体重", "体重、体脂率与体重曲线", "kg", "#8FE3A8", false),

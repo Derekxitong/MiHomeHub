@@ -34,18 +34,20 @@
         <Style Selector="Button.SegMini:pointerover Path">
             <Setter Property="Stroke" Value="{DynamicResource TextBrush}" />
         </Style>
-        <!-- 外层默认卡片：浅卡底 + 细描边 -->
+        <!-- 外层：和按钮、下拉同一个白底胶囊（浅色），深色仍是半透明底、无投影 -->
         <Style Selector="Border.StepperOuter">
-            <Setter Property="Background" Value="{DynamicResource CardBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnLineBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="CornerRadius" Value="17" />
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadow}" />
         </Style>
-        <!-- plain 变体：跟模式分段轨道同一套浅灰底、无描边（空调目标温度用） -->
+        <!-- plain 变体（空调目标温度等）：外观已并入上面那套，保留类名只为兼容调用处 -->
         <Style Selector="Border.StepperOuter.plain">
-            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="Background" Value="{DynamicResource RaisedBtnBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RaisedBtnLineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BoxShadow" Value="{DynamicResource RaisedBtnShadow}" />
         </Style>
     </UserControl.Styles>
 

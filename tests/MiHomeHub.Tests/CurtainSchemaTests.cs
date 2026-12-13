@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Feiyu
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Linq;
 using System.Text.Json;
 using MiHomeHub.Models;
 using MiHomeHub.Services;
@@ -196,5 +197,196 @@ public class CurtainSchemaTests
         Assert.Equal(6, d.CurtainSchema.PositionPiid);
         Assert.False(d.CurtainSchema.HasTarget);
         Assert.False(d.CanSetCurtainPosition);
+    }
+
+    /// <summary>左右分控：标准写法是「总控 + 左帘 + 右帘」三个 curtain 服务，靠服务描述区分。</summary>
+    private const string LeftRightSpec = """
+    {
+      "services": [
+        {
+          "iid": 2,
+          "type": "urn:miot-spec-v2:service:curtain:00007811:test:1",
+          "description": "Curtain",
+          "properties": [
+            { "iid": 1, "type": "urn:miot-spec-v2:property:motor-control:00000010:test:1", "format": "uint8", "access": ["write"],
+              "value-list": [{ "value": 0, "description": "Pause" }, { "value": 1, "description": "Open" }, { "value": 2, "description": "Close" }] },
+            { "iid": 2, "type": "urn:miot-spec-v2:property:target-position:0000003A:test:1", "format": "uint8", "access": ["read", "write"], "value-range": [0, 100, 1] },
+            { "iid": 3, "type": "urn:miot-spec-v2:property:current-position:0000003B:test:1", "format": "uint8", "access": ["read"], "value-range": [0, 100, 1] }
+          ]
+        },
+        {
+          "iid": 3,
+          "type": "urn:miot-spec-v2:service:curtain:00007811:test:1",
+          "description": "Left curtain",
+          "properties": [
+            { "iid": 1, "type": "urn:miot-spec-v2:property:motor-control:00000010:test:1", "format": "uint8", "access": ["write"],
+              "value-list": [{ "value": 0, "description": "Pause" }, { "value": 1, "description": "Open" }, { "value": 2, "description": "Close" }] },
+            { "iid": 2, "type": "urn:miot-spec-v2:property:target-position:0000003A:test:1", "format": "uint8", "access": ["read", "write"], "value-range": [0, 100, 1] },
+            { "iid": 3, "type": "urn:miot-spec-v2:property:current-position:0000003B:test:1", "format": "uint8", "access": ["read"], "value-range": [0, 100, 1] }
+          ]
+        },
+        {
+          "iid": 4,
+          "type": "urn:miot-spec-v2:service:curtain:00007811:test:1",
+          "description": "Right curtain",
+          "properties": [
+            { "iid": 1, "type": "urn:miot-spec-v2:property:motor-control:00000010:test:1", "format": "uint8", "access": ["write"],
+              "value-list": [{ "value": 0, "description": "Pause" }, { "value": 1, "description": "Open" }, { "value": 2, "description": "Close" }] },
+            { "iid": 2, "type": "urn:miot-spec-v2:property:target-position:0000003A:test:1", "format": "uint8", "access": ["read", "write"], "value-range": [0, 100, 1] },
+            { "iid": 3, "type": "urn:miot-spec-v2:property:current-position:0000003B:test:1", "format": "uint8", "access": ["read"], "value-range": [0, 100, 1] }
+          ]
+        }
+      ]
+    }
+    """;
+
+    [Fact]
+    public void LeftRightCurtain_ResolvesPrimaryPlusTwoChannels()
+    {
+        var d = Parse(LeftRightSpec);
+        var schema = d.CurtainSchema;
+
+        Assert.NotNull(schema);
+        Assert.True(schema!.IsMultiMotor);
+        Assert.True(schema.HasPrimary);
+        Assert.Equal(3, schema.Channels.Count);
+        Assert.Equal(2, d.CurtainSubChannels.Count);
+
+        Assert.True(schema.Channels[0].IsPrimary);
+        Assert.Equal("总控", schema.Channels[0].Label);
+        Assert.Equal(2, schema.Channels[0].Siid);
+        Assert.Equal(2, schema.MotorSiid);
+
+        Assert.Equal("左帘", schema.Channels[1].Label);
+        Assert.Equal(3, schema.Channels[1].Siid);
+        Assert.Equal(3, schema.Channels[1].MotorSiid);
+
+        Assert.Equal("右帘", schema.Channels[2].Label);
+        Assert.Equal(4, schema.Channels[2].Siid);
+
+        // 整体滑杆让位给两条分控，各自都有位置与设定位置
+        Assert.False(d.CanSetCurtainPosition);
+        Assert.True(schema.Channels.All(c => c.HasPosition && c.HasTarget));
+        Assert.Equal(new[] { (3, 3), (4, 3) }, d.CurtainSubChannels.Select(c => (c.PositionSiid, c.PositionPiid)));
+    }
+
+    /// <summary>前后双排：厂商可能只给「前帘 + 后帘」两个服务，没有总控，两条各控各的。</summary>
+    [Fact]
+    public void FrontRearCurtainWithoutPrimary_ExposesBothChannels()
+    {
+        const string json = """
+        {
+          "services": [
+            {
+              "iid": 3,
+              "type": "urn:miot-spec-v2:service:curtain:00007811:test:1",
+              "description": "Front curtain",
+              "properties": [
+                { "iid": 1, "type": "urn:miot-spec-v2:property:motor-control:00000010:test:1", "format": "uint8", "access": ["write"],
+                  "value-list": [{ "value": 0, "description": "Pause" }, { "value": 1, "description": "Open" }, { "value": 2, "description": "Close" }] },
+                { "iid": 2, "type": "urn:miot-spec-v2:property:target-position:0000003A:test:1", "format": "uint8", "access": ["read", "write"], "value-range": [0, 100, 1] },
+                { "iid": 3, "type": "urn:miot-spec-v2:property:current-position:0000003B:test:1", "format": "uint8", "access": ["read"], "value-range": [0, 100, 1] }
+              ]
+            },
+            {
+              "iid": 4,
+              "type": "urn:miot-spec-v2:service:curtain:00007811:test:1",
+              "description": "Rear curtain",
+              "properties": [
+                { "iid": 1, "type": "urn:miot-spec-v2:property:motor-control:00000010:test:1", "format": "uint8", "access": ["write"],
+                  "value-list": [{ "value": 0, "description": "Pause" }, { "value": 1, "description": "Open" }, { "value": 2, "description": "Close" }] },
+                { "iid": 2, "type": "urn:miot-spec-v2:property:target-position:0000003A:test:1", "format": "uint8", "access": ["read", "write"], "value-range": [0, 100, 1] },
+                { "iid": 3, "type": "urn:miot-spec-v2:property:current-position:0000003B:test:1", "format": "uint8", "access": ["read"], "value-range": [0, 100, 1] }
+              ]
+            }
+          ]
+        }
+        """;
+
+        var d = Parse(json);
+        var schema = d.CurtainSchema;
+
+        Assert.NotNull(schema);
+        Assert.True(schema!.IsMultiMotor);
+        Assert.False(schema.HasPrimary);
+        Assert.Equal(2, schema.Channels.Count);
+        Assert.Equal(2, d.CurtainSubChannels.Count);
+        Assert.Equal("前帘", schema.Channels[0].Label);
+        Assert.Equal("后帘", schema.Channels[1].Label);
+        Assert.False(d.ShowCurtainOverallControls);
+    }
+
+    /// <summary>
+    /// NOVO 前后双排（novo.curtain.e65）的真实写法：前帘走 standard 的 curtain 服务，
+    /// 后帘挂在厂商自己的 urn:novo-spec 下、服务短名叫 rear-curtain。
+    /// 服务名带方向词时也要认成第二台电机，否则整台设备只剩前帘，后帘怎么点都不动。
+    /// </summary>
+    private const string NovoCurtinE65Spec = """
+    {
+      "services": [
+        {
+          "iid": 2,
+          "type": "urn:miot-spec-v2:service:curtain:00007816:novo-e65:1:0000D031",
+          "description": "Curtain",
+          "properties": [
+            { "iid": 1, "type": "urn:miot-spec-v2:property:motor-control:00000038:novo-e65:1:0000D031", "format": "uint8", "access": ["write"],
+              "value-list": [{ "value": 0, "description": "Pause" }, { "value": 1, "description": "Open" }, { "value": 2, "description": "Close" }] },
+            { "iid": 3, "type": "urn:miot-spec-v2:property:current-position:00000039:novo-e65:1:0000D031", "format": "uint8", "access": ["read", "notify"], "value-range": [0, 100, 1] },
+            { "iid": 4, "type": "urn:miot-spec-v2:property:target-position:0000003A:novo-e65:1:0000D031", "format": "uint8", "access": ["read", "write", "notify"], "value-range": [0, 100, 1] }
+          ]
+        },
+        {
+          "iid": 4,
+          "type": "urn:novo-spec:service:rear-curtain:00007801:novo-e65:1",
+          "description": "rear-curtain",
+          "properties": [
+            { "iid": 1, "type": "urn:novo-spec:property:motor-control:00000001:novo-e65:1", "format": "uint8", "access": ["write"],
+              "value-list": [{ "value": 0, "description": "Pause" }, { "value": 1, "description": "Open" }, { "value": 2, "description": "Close" }] },
+            { "iid": 5, "type": "urn:novo-spec:property:current-position:00000004:novo-e65:1", "format": "uint8", "access": ["read", "notify"], "value-range": [0, 100, 1] },
+            { "iid": 6, "type": "urn:novo-spec:property:target-position:00000005:novo-e65:1", "format": "uint8", "access": ["read", "write", "notify"], "value-range": [0, 100, 1] }
+          ]
+        }
+      ]
+    }
+    """;
+
+    [Fact]
+    public void NovoCurtinE65_ResolvesFrontAndRearAsSeparateChannels()
+    {
+        var d = Parse(NovoCurtinE65Spec);
+        var schema = d.CurtainSchema;
+
+        Assert.NotNull(schema);
+        Assert.True(schema!.IsMultiMotor);
+        // 两片帘没有总控：整机按键让位，面板只铺前帘 / 后帘两条
+        Assert.False(schema.HasPrimary);
+        Assert.False(d.ShowCurtainOverallControls);
+        Assert.Equal(2, d.CurtainSubChannels.Count);
+
+        var front = schema.Channels[0];
+        Assert.Equal("前帘", front.Label);
+        Assert.Equal("front", front.Key);
+        Assert.Equal(2, front.MotorSiid);
+        Assert.Equal(3, front.PositionPiid);
+        Assert.Equal(4, front.TargetPiid);
+
+        var rear = schema.Channels[1];
+        Assert.Equal("后帘", rear.Label);
+        Assert.Equal("rear", rear.Key);
+        Assert.Equal(4, rear.MotorSiid);
+        Assert.Equal(1, rear.MotorPiid);
+        Assert.Equal(5, rear.PositionPiid);
+        Assert.Equal(6, rear.TargetPiid);
+
+        Assert.True(schema.Channels.All(c => c.HasPosition && c.HasTarget && c.CanSetPosition));
+    }
+
+    [Fact]
+    public void MultiMotor_PollKeys_IncludeEveryChannelPosition()
+    {
+        var d = Parse(LeftRightSpec);
+        var keys = MiHomeHub.Services.DeviceState.DeviceStateReader.CurtainPositionKeys(d).ToList();
+
+        Assert.Equal(new[] { (2, 3), (3, 3), (4, 3) }, keys);
     }
 }

@@ -220,11 +220,17 @@ public partial class DesktopGroupWindow : Window, IDesktopWindow
         Position = new PixelPoint(x, y);
     }
 
-    /// <summary>分区高度由内容撑开，布局跑完前拿不到：按折叠/展开的典型高度估，只用于夹边与等比搬移。</summary>
+    /// <summary>
+    /// 分区高度由内容撑开，布局跑完前拿不到：按折叠/展开的典型高度估，只用于夹边与等比搬移。
+    /// <para>
+    /// 返回值一律是 DIP：<see cref="Bounds"/> 本身就是布局单位（DIP），再除一次 RenderScaling
+    /// 会把这台机器的窗口高度算成实际的 1/缩放 —— 150% 屏上只剩 2/3，落位夹边和拖高都会短一截。
+    /// 需要物理像素的地方由 <see cref="MonitorLayout.Pixels"/> 自己乘屏幕缩放。
+    /// </para>
+    /// </summary>
     private double HeightDip()
     {
-        var scale = RenderScaling > 0 ? RenderScaling : 1;
-        if (Bounds.Height > 1) return Bounds.Height / scale;
+        if (Bounds.Height > 1) return Bounds.Height;
         return _vm.Collapsed ? 40 : 240;
     }
 
@@ -1302,11 +1308,12 @@ public partial class DesktopGroupWindow : Window, IDesktopWindow
         _resizeStartY = Position.Y;
 
         // SizeToContent=Height 时 Height 是 NaN：先把眼下真实高度接过来，再切成手控。
+        // Bounds 是布局单位（DIP），与 Height 同单位，直接取，不能再除 RenderScaling ——
+        // 除一次就等于「一按下窗口先缩到 1/缩放」，之后整段拖拽都比光标高出一截，看着就是不跟手。
         // 监控卡保持自动高度（16:9），不切。
         if (SupportsCustomHeight)
         {
-            var scale = RenderScaling > 0 ? RenderScaling : 1;
-            var current = Bounds.Height > 1 ? Bounds.Height / scale : HeightDip();
+            var current = Bounds.Height > 1 ? Bounds.Height : HeightDip();
             SizeToContent = SizeToContent.Manual;
             Height = Math.Max(MinExpandedHeight, current);
             _resizeStartHeight = Height;

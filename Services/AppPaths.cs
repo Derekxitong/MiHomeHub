@@ -40,7 +40,7 @@ public static class AppPaths
 
     private static readonly string[] DataFiles =
     {
-        "auth.json", "devices.json", "mina.json", "env-history.json", "usage-records.json",
+        "auth.json", "accounts.json", "devices.json", "mina.json", "env-history.json", "usage-records.json",
         "energy-keys.json", "energy-scale.json", "crash-pending.jsonl",
     };
 

@@ -222,7 +222,7 @@
                 <TextBox Name="WeatherSearchBox" Grid.Column="1"
                          Classes="SearchInline" FontSize="13"
                          Text="{Binding WeatherSearchText, Mode=TwoWay}"
-                         Watermark="搜索城市，中文 / 拼音均可"
+                         Watermark="搜索城市或区县，中文 / 拼音均可"
                          KeyDown="OnWeatherSearchKey"
                          TextChanged="OnWeatherSearchTextChanged" />
             </Grid>
@@ -278,6 +278,6 @@
             </ItemsControl>
         </ScrollViewer>
         <TextBlock Classes="WeatherHint"
-                   Text="全国省市离线可搜；点一个候选才切换，天气读数来自 Open-Meteo" />
+                   Text="全国省市县离线可搜；点一个候选才切换，天气读数来自 Open-Meteo" />
     </StackPanel>
 </UserControl>

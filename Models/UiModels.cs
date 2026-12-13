@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using MiHomeHub.Services;
 
@@ -151,6 +152,29 @@ public sealed partial class HomeOption : ObservableObject
 
     /// <summary>当前展示中的家庭，驱动下拉菜单勾选态。</summary>
     [ObservableProperty] private bool _isSelected;
+}
+
+/// <summary>本机记住的米家账号（家庭浮层里的一枚头像位）：头像 + 昵称，点一枚切过去。</summary>
+public sealed partial class AccountOption : ObservableObject
+{
+    public required string Uid { get; init; }
+    public string NickName { get; init; } = "";
+    public string AvatarUrl { get; init; } = "";
+
+    /// <summary>行尾的「＋ 登录」占位：不是真账号，点了只是打开扫码登录。</summary>
+    public bool IsAdd { get; init; }
+
+    /// <summary>正在使用的账号，驱动外圈描边与右下绿点。</summary>
+    [ObservableProperty] private bool _isCurrent;
+
+    [ObservableProperty] private Bitmap? _avatar;
+
+    public bool HasAvatar => Avatar is not null;
+
+    partial void OnAvatarChanged(Bitmap? value) => OnPropertyChanged(nameof(HasAvatar));
+
+    /// <summary>名片还没取回来时不留空行：用「米家账号」兜底。</summary>
+    public string DisplayName => IsAdd ? "登录" : string.IsNullOrWhiteSpace(NickName) ? "米家账号" : NickName.Trim();
 }
 
 /// <summary>下拉项的最小契约：OptionPicker 只认这几样，规格下拉项（SpecOptionVm）也能直接当选项用。</summary>
@@ -517,8 +541,9 @@ public sealed partial class TrendCardOptionItem : ObservableObject
 }
 
 /// <summary>
-/// 「电量统计倍率」弹窗里的一行：一台计量设备 + 它自己的用电倍率。
-/// 倍率跟米家同口径（原始值 × 倍率 = 度），默认就是设备原始倍率，用户只在和米家对不上时再调；
+/// 「倍率设置」弹窗里的一行：一台设备 + 它在某一类读数上的倍率。
+/// 用电跟米家同口径（原始值 × 倍率 = 度），默认就是设备原始倍率，用户只在和米家对不上时再调；
+/// 用水、用气、网速没有原始倍率这一层，默认 1×，填几倍就乘几倍。
 /// 输入框改动落到 <see cref="EnergyScaleStore"/>，由 ViewModel 回调重算看板，这一层不碰卡片和其他设备。
 /// </summary>
 public sealed partial class EnergyScaleItem : ObservableObject
@@ -529,22 +554,39 @@ public sealed partial class EnergyScaleItem : ObservableObject
 
     public EnergyScaleItem(string did, string name, string? meta, double originalScale,
         double? scale, bool officialOrigin, Action<EnergyScaleItem>? onChanged = null)
+        : this(ScaleKind.Power, did, name, meta, originalScale, scale, officialOrigin, onChanged)
     {
+    }
+
+    public EnergyScaleItem(ScaleKind kind, string did, string name, string? meta, double originalScale,
+        double? scale, bool officialOrigin, Action<EnergyScaleItem>? onChanged = null)
+    {
+        Kind = kind;
         Did = did;
         Name = name;
         Meta = meta ?? "";
-        OriginalScale = originalScale > 0 ? originalScale : 1;
+        OriginalScale = kind == ScaleKind.Power ? (originalScale > 0 ? originalScale : 1) : 1;
         _scale = scale is > 0 ? scale.Value : OriginalScale;
         _scaleText = FormatScale(_scale);
         _isCustom = !EnergyScaleStore.Same(_scale, OriginalScale);
-        _originalText = officialOrigin
-            ? $"原始 {FormatScale(OriginalScale)}× · 官方"
-            : $"原始 {FormatScale(OriginalScale)}× · 按规格";
-        OriginalTip = officialOrigin
-            ? "官方口径表已收录这个型号，原始倍率与米家一致"
-            : "官方口径表没有这个型号，原始倍率是按规格单位推算的；拿不准就和米家对一段电量";
+        _originalText = kind == ScaleKind.Power
+            ? officialOrigin
+                ? $"原始 {FormatScale(OriginalScale)}× · 官方"
+                : $"原始 {FormatScale(OriginalScale)}× · 按规格"
+            : "默认 1× · 原始读数";
+        OriginalTip = kind switch
+        {
+            ScaleKind.Power => officialOrigin
+                ? "官方口径表已收录这个型号，原始倍率与米家一致"
+                : "官方口径表没有这个型号，原始倍率是按规格单位推算的；拿不准就和米家对一段电量",
+            ScaleKind.Network => "网速读数整体对不上时，填几倍就乘几倍；默认 1× 不改动",
+            _ => "用量读数整体对不上时，填几倍就乘几倍；默认 1× 不改动"
+        };
         _onChanged = onChanged;
     }
+
+    /// <summary>这一行管的是哪类读数。</summary>
+    public ScaleKind Kind { get; }
 
     /// <summary>设备的 TargetDid：倍率按这台设备本身记，不按型号。</summary>
     public string Did { get; }
@@ -576,7 +618,7 @@ public sealed partial class EnergyScaleItem : ObservableObject
     /// <summary>和原始倍率不一致时行尾挂「恢复」。</summary>
     [ObservableProperty] private bool _isCustom;
 
-    /// <summary>行内参考度数：最近一天真有读数的那天用了多少度（今天全零就往前找），改倍率时当场重算。</summary>
+    /// <summary>行内参考读数：最近一段真有数据的那天的用量 / 当前网速，改倍率时当场重算。</summary>
     [ObservableProperty] private string _referenceText = "";
 
     public bool HasReferenceText => ReferenceText.Length > 0;
@@ -605,7 +647,7 @@ public sealed partial class EnergyScaleItem : ObservableObject
         SetTextSilently(FormatScale(_scale));
     }
 
-    /// <summary>行尾「恢复」：回到设备原始倍率。</summary>
+    /// <summary>行尾「恢复」：回到默认倍率（用电是设备原始倍率，其余是 1×）。</summary>
     public void Reset()
     {
         SetTextSilently(FormatScale(OriginalScale));

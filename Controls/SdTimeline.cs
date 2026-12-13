@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using MiHomeHub.Services;
 using MiHomeHub.Services.CameraMedia;
+using Avalonia.Styling;
 
 namespace MiHomeHub.Controls;
 
@@ -48,7 +49,52 @@ public sealed class SdTimeline : ContentControl
         AddHandler(PointerReleasedEvent, OnReleased, RoutingStrategies.Bubble);
         AddHandler(PointerCaptureLostEvent, OnCaptureLost, RoutingStrategies.Bubble);
         AddHandler(PointerWheelChangedEvent, OnWheel, RoutingStrategies.Bubble);
+        // 明暗切换时这一块是自绘的，资源画笔换不到它，得自己重画
+        ActualThemeVariantChanged += (_, _) => InvalidateVisual();
     }
+
+    /// <summary>
+    /// 时间轴的配色：深色下是一块安静的石板，浅色下是一张干净的白卡，
+    /// 语义色（人 / 车 / 哭声 / 区域 / 画面变化）两套各自压过明度，保证在各自底上都读得清。
+    /// </summary>
+    private readonly record struct Palette(
+        Color Bg, Color Line, Color Grid, Color Label,
+        Color Track, Color Movie, Color Motion,
+        Color ThumbFill, Color ThumbDrag, Color ThumbLine,
+        Color Needle, Color NeedleGlow,
+        Color PillBg, Color PillLine, Color PillText,
+        Color Person, Color Car, Color Cry, Color Zone, Color Change)
+    {
+        public static readonly Palette Dark = new(
+            Bg: Color.Parse("#12141B"), Line: Color.Parse("#1BFFFFFF"),
+            Grid: Color.Parse("#12FFFFFF"), Label: Color.Parse("#7D8494"),
+            Track: Color.Parse("#1CFFFFFF"),
+            Movie: Color.Parse("#3D5674"), Motion: Color.Parse("#6B6257"),
+            ThumbFill: Color.Parse("#2E8B7BFF"), ThumbDrag: Color.Parse("#4A8B7BFF"),
+            ThumbLine: Color.Parse("#8F8B7BFF"),
+            Needle: Color.Parse("#9C8CFF"), NeedleGlow: Color.Parse("#249C8CFF"),
+            PillBg: Color.Parse("#F2161922"), PillLine: Color.Parse("#669C8CFF"),
+            PillText: Color.Parse("#EFECFF"),
+            Person: Color.Parse("#B85C63"), Car: Color.Parse("#A87F4B"),
+            Cry: Color.Parse("#8E74BC"), Zone: Color.Parse("#8A7350"),
+            Change: Color.Parse("#6F8F63"));
+
+        public static readonly Palette Light = new(
+            Bg: Color.Parse("#F7F8FB"), Line: Color.Parse("#E6E9F1"),
+            Grid: Color.Parse("#0D0F172A"), Label: Color.Parse("#99A2B3"),
+            Track: Color.Parse("#EAEDF4"),
+            Movie: Color.Parse("#C2D0DF"), Motion: Color.Parse("#D8CDBE"),
+            ThumbFill: Color.Parse("#EFEAFF"), ThumbDrag: Color.Parse("#DFD6FF"),
+            ThumbLine: Color.Parse("#A896F5"),
+            Needle: Color.Parse("#6D4EF2"), NeedleGlow: Color.Parse("#1A6D4EF2"),
+            PillBg: Color.Parse("#FFFFFF"), PillLine: Color.Parse("#D2C7FF"),
+            PillText: Color.Parse("#3B2E7A"),
+            Person: Color.Parse("#C05B61"), Car: Color.Parse("#B0803F"),
+            Cry: Color.Parse("#8A6BBB"), Zone: Color.Parse("#A37D45"),
+            Change: Color.Parse("#6E9257"));
+    }
+
+    private Palette P => ActualThemeVariant == ThemeVariant.Light ? Palette.Light : Palette.Dark;
 
     public IReadOnlyList<CameraSdFile>? Files
     {
@@ -107,7 +153,13 @@ public sealed class SdTimeline : ContentControl
 
     private double DayEpochStart => new DateTimeOffset(Day.Date).ToUnixTimeSeconds();
 
-    private double ViewStart => Clamp(_focus - _viewLen / 2, 0, Math.Max(0, DaySeconds - _viewLen));
+    /// <summary>
+    /// 窗口起点：指针下的时间永远在正中，标尺从它下面滚。
+    /// 只有「正好全天」这一档按日期边界夹住 —— 全天再居中，两边会各露半天空白，反而看不出是完整一天。
+    /// </summary>
+    private double ViewStart => _viewLen >= DaySeconds
+        ? Clamp(_focus - _viewLen / 2, 0, Math.Max(0, DaySeconds - _viewLen))
+        : _focus - _viewLen / 2;
     private double ViewEnd => ViewStart + _viewLen;
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -210,8 +262,9 @@ public sealed class SdTimeline : ContentControl
         var h = Bounds.Height;
         if (w <= 24 || h <= 20) return;
 
-        var bg = new SolidColorBrush(Color.Parse("#12151C"));
-        var line = new Pen(new SolidColorBrush(Color.Parse("#22FFFFFF")), 1);
+        var p = P;
+        var bg = new SolidColorBrush(p.Bg);
+        var line = new Pen(new SolidColorBrush(p.Line), 1);
         ctx.DrawRectangle(bg, line, new Rect(0.5, 0.5, w - 1, h - 1), 12, 12);
 
         var tw = w - MarginX * 2;
@@ -220,18 +273,19 @@ public sealed class SdTimeline : ContentControl
         var viewStart = ViewStart;
         var viewEnd = ViewEnd;
 
-        // 网格刻度：窗口越细，格子越密
+        // 网格刻度：窗口越细，格子越密；跨出当天的那一截不画（居中后窗口可能压到 0 点前后）
         var step = PickStep(_viewLen);
-        var grid = new Pen(new SolidColorBrush(Color.Parse("#18FFFFFF")), 1);
-        var labelBrush = new SolidColorBrush(Color.Parse("#8A909C"));
+        var grid = new Pen(new SolidColorBrush(p.Grid), 1);
+        var labelBrush = new SolidColorBrush(p.Label);
         var first = Math.Ceiling(viewStart / step) * step;
         for (var s = first; s <= viewEnd; s += step)
         {
+            if (s < 0 || s > DaySeconds) continue;
             var x = X(s, tw);
             ctx.DrawLine(grid, new Point(x, TrackTop - 4), new Point(x, TrackTop + TrackHeight + 2));
             var t = TimeSpan.FromSeconds(s);
             var label = $"{t.Hours:00}:{t.Minutes:00}";
-            DrawLabel(ctx, x, label, TrackTop + TrackHeight + 4, labelBrush);
+            DrawLabel(ctx, x, label, TrackTop + TrackHeight + 4, labelBrush, w);
         }
 
         var files = Files;
@@ -246,7 +300,7 @@ public sealed class SdTimeline : ContentControl
                 var x1 = X(Clamp(s1, viewStart, viewEnd), tw);
                 var x2 = X(Clamp(s2, viewStart, viewEnd), tw);
                 var rect = new Rect(x1, TrackTop, Math.Max(1.5, x2 - x1 - 0.6), TrackHeight);
-                var color = ColorFor(f, Events);
+                var color = BlockColor(f);
                 ctx.DrawRectangle(new SolidColorBrush(color), null, rect, 2.5, 2.5);
             }
         }
@@ -263,9 +317,9 @@ public sealed class SdTimeline : ContentControl
                 var geo = new StreamGeometry();
                 using (var g = geo.Open())
                 {
-                    g.BeginFigure(new Point(x, TrackTop - 8), true);
-                    g.LineTo(new Point(x - 3.2, TrackTop - 2.5));
-                    g.LineTo(new Point(x + 3.2, TrackTop - 2.5));
+                    g.BeginFigure(new Point(x, TrackTop - 6.5), true);
+                    g.LineTo(new Point(x - 2.6, TrackTop - 2));
+                    g.LineTo(new Point(x + 2.6, TrackTop - 2));
                     g.EndFigure(true);
                 }
                 ctx.DrawGeometry(new SolidColorBrush(color), null, geo);
@@ -284,8 +338,9 @@ public sealed class SdTimeline : ContentControl
 
     private void DrawSlider(DrawingContext ctx, double tw, double dayStart, IReadOnlyList<CameraSdFile>? files)
     {
+        var p = P;
         // 底轨 = 一整天：有录像的地方垫几笔浅色，缩得很小时也知道货在哪
-        ctx.DrawRectangle(new SolidColorBrush(Color.Parse("#1AFFFFFF")), null,
+        ctx.DrawRectangle(new SolidColorBrush(p.Track), null,
             new Rect(MarginX, SliderCenterY - SliderTrackH / 2, tw, SliderTrackH), 2, 2);
 
         if (files != null)
@@ -297,8 +352,8 @@ public sealed class SdTimeline : ContentControl
                 if (s2 <= s1) continue;
                 var x1 = MarginX + tw * (s1 / DaySeconds);
                 var x2 = MarginX + tw * (s2 / DaySeconds);
-                var c = ColorFor(f, null);
-                ctx.DrawRectangle(new SolidColorBrush(c, 0.45), null,
+                var c = BlockColor(f);
+                ctx.DrawRectangle(new SolidColorBrush(c, 0.55), null,
                     new Rect(x1, SliderCenterY - SliderTrackH / 2, Math.Max(1, x2 - x1), SliderTrackH), 2, 2);
             }
         }
@@ -309,22 +364,22 @@ public sealed class SdTimeline : ContentControl
         var sx2 = MarginX + tw * ((viewStart + _viewLen) / DaySeconds);
         var thumbW = Math.Max(24, sx2 - sx1);
         var thumbX = Clamp(sx1, MarginX, MarginX + Math.Max(0, tw - thumbW));
-        var fill = _pressed && _moved ? Color.Parse("#66C7A8FF") : Color.Parse("#3DC7A8FF");
-        var pen = new Pen(new SolidColorBrush(Color.Parse("#BFC7A8FF")), 1);
+        var fill = _pressed && _moved ? p.ThumbDrag : p.ThumbFill;
+        var pen = new Pen(new SolidColorBrush(p.ThumbLine), 1);
         ctx.DrawRectangle(new SolidColorBrush(fill), pen,
             new Rect(thumbX, SliderCenterY - SliderThumbH / 2, thumbW, SliderThumbH), 6, 6);
     }
 
     private void DrawNeedle(DrawingContext ctx, double x, double w)
     {
-        var accent = Color.Parse("#C7A8FF");
+        var p = P;
         var top = TrackTop - 9;
         var bottom = TrackTop + TrackHeight + 2;
 
         // 底下垫一层淡光，细线在深色底上不显脏
-        ctx.DrawLine(new Pen(new SolidColorBrush(Color.Parse("#2AC7A8FF")), 5),
+        ctx.DrawLine(new Pen(new SolidColorBrush(p.NeedleGlow), 5),
             new Point(x, top + 4), new Point(x, bottom));
-        ctx.DrawLine(new Pen(new SolidColorBrush(accent), 1.6), new Point(x, top + 4), new Point(x, bottom));
+        ctx.DrawLine(new Pen(new SolidColorBrush(p.Needle), 1.6), new Point(x, top + 4), new Point(x, bottom));
 
         var head = new StreamGeometry();
         using (var g = head.Open())
@@ -334,21 +389,22 @@ public sealed class SdTimeline : ContentControl
             g.LineTo(new Point(Clamp(x + 5, 1, w - 1), top));
             g.EndFigure(true);
         }
-        ctx.DrawGeometry(new SolidColorBrush(accent), null, head);
+        ctx.DrawGeometry(new SolidColorBrush(p.Needle), null, head);
     }
 
     private void DrawTimePill(DrawingContext ctx, double x, double w)
     {
+        var p = P;
         var text = TimeSpan.FromSeconds(_focus).ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
         var ft = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            new Typeface(FontFamily.Default), 10.5, new SolidColorBrush(Color.Parse("#F2EDFF")));
+            new Typeface(FontFamily.Default), 10.5, new SolidColorBrush(p.PillText));
         const double padX = 7;
         const double pillH = 19;
         var pillW = ft.Width + padX * 2;
         var left = Clamp(x - pillW / 2, 2, Math.Max(2, w - pillW - 2));
         var rect = new Rect(left, 2, pillW, pillH);
-        ctx.DrawRectangle(new SolidColorBrush(Color.Parse("#F2181B24")),
-            new Pen(new SolidColorBrush(Color.Parse("#80C7A8FF")), 1), rect, pillH / 2, pillH / 2);
+        ctx.DrawRectangle(new SolidColorBrush(p.PillBg),
+            new Pen(new SolidColorBrush(p.PillLine), 1), rect, pillH / 2, pillH / 2);
         ctx.DrawText(ft, new Point(left + padX, 2 + (pillH - ft.Height) / 2));
     }
 
@@ -356,11 +412,13 @@ public sealed class SdTimeline : ContentControl
         len > 28800 ? 10800 : len > 14400 ? 7200 : len > 7200 ? 3600 :
         len > 3600 ? 1800 : len > 1800 ? 900 : 300;
 
-    private static void DrawLabel(DrawingContext ctx, double x, string text, double y, IBrush brush)
+    private static void DrawLabel(DrawingContext ctx, double x, string text, double y, IBrush brush, double w)
     {
         var ft = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             new Typeface(FontFamily.Default), 9.5, brush);
-        ctx.DrawText(ft, new Point(x - ft.Width / 2, y));
+        // 挨着两端的刻度把字往里收一点，别被圆角边框裁掉半截
+        var left = Clamp(x - ft.Width / 2, 4, Math.Max(4, w - ft.Width - 4));
+        ctx.DrawText(ft, new Point(left, y));
     }
 
     private void OnPressed(object? sender, PointerPressedEventArgs e)
@@ -469,27 +527,45 @@ public sealed class SdTimeline : ContentControl
         e.Handled = true;
     }
 
-    private static Color ColorFor(CameraSdFile f, IReadOnlyList<CameraSdEvent>? events)
+    // 整段统一成一种低调的蓝灰，只有带事件的那段往里掺一点事件色（26%），
+    // 这样一整天滑下来是连贯的一条，而不是红蓝块交替晃眼
+    private Color BlockColor(CameraSdFile f)
     {
-        if (events != null)
-        {
-            var best = -1;
-            foreach (var e in events)
-            {
-                if (e.Start < f.Start || e.Start >= f.Start + f.Duration) continue;
-                if (e.Type > best) best = e.Type;
-            }
-            if (best >= 0) return ColorForEvent(best);
-        }
-        return f.Motion ? Color.Parse("#B78A4A") : Color.Parse("#3E5D7A");
+        var p = P;
+        var baseColor = f.Motion ? p.Motion : p.Movie;
+        var best = BestEventType(f);
+        return best < 0 ? baseColor : Mix(baseColor, ColorForEvent(best), 0.26);
     }
 
-    private static Color ColorForEvent(int type) => type switch
+    private int BestEventType(CameraSdFile f)
     {
-        1 or 4 or 5 or 17 => Color.Parse("#C2575B"), // 人 / 人脸 / 熟人 / 靠近
-        19 => Color.Parse("#B07A3C"),                // 车
-        7 => Color.Parse("#9B6BC4"),                 // 哭声
-        20 or 21 or 22 => Color.Parse("#8A6A3E"),    // 区域 / 徘徊
-        _ => Color.Parse("#6F8F5A"),                 // 画面变化
-    };
+        var events = Events;
+        if (events == null) return -1;
+        var best = -1;
+        foreach (var e in events)
+        {
+            if (e.Start < f.Start || e.Start >= f.Start + f.Duration) continue;
+            if (e.Type > best) best = e.Type;
+        }
+        return best;
+    }
+
+    private static Color Mix(Color a, Color b, double t) => Color.FromArgb(
+        (byte)Math.Round(a.A + (b.A - a.A) * t),
+        (byte)Math.Round(a.R + (b.R - a.R) * t),
+        (byte)Math.Round(a.G + (b.G - a.G) * t),
+        (byte)Math.Round(a.B + (b.B - a.B) * t));
+
+    private Color ColorForEvent(int type)
+    {
+        var p = P;
+        return type switch
+        {
+            1 or 4 or 5 or 17 => p.Person, // 人 / 人脸 / 熟人 / 靠近
+            19 => p.Car,                   // 车
+            7 => p.Cry,                    // 哭声
+            20 or 21 or 22 => p.Zone,      // 区域 / 徘徊
+            _ => p.Change                  // 画面变化
+        };
+    }
 }

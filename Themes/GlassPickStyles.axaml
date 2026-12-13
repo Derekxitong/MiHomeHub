@@ -14,7 +14,8 @@
 
     <Style Selector="Border.GlassPanel">
         <Setter Property="Background" Value="#B80F1422" />
-        <Setter Property="BorderBrush" Value="#40FFFFFF" />
+        <!-- 描边跟主窗口同一条「窗口边」色，别在浮层上另配一档更亮的白 -->
+        <Setter Property="BorderBrush" Value="{DynamicResource WindowLineBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="12" />
         <Setter Property="Padding" Value="5" />

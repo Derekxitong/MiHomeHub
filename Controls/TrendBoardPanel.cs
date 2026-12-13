@@ -13,8 +13,11 @@ namespace MiHomeHub.Controls;
 ///
 /// 每一列是一张「大卡宽」，列数按可用宽度自适应：窗口拉宽就多排一列，把下面的卡片提上来，
 /// 单格宽度另有上限（<see cref="AdaptiveGridPanel.MaxItemWidth"/>），几张卡时也不会被拉成一块长板。
-/// 每行高度统一按大卡定：大卡占满一列；小卡缩成半宽半高，两张叠起来正好是一张大卡的高度，
-/// 三张以上先铺满上面一行、换行后从左边接着排。行内按「列宽」为单位紧密排，大小卡可以混在同一行里。
+/// 和大卡同一行时，行高按大卡定：大卡占满一列；小卡缩成半宽半高，两张叠起来正好是一张大卡的高度，
+/// 三张以上先铺满上面一行、换行后从左边接着排，按「顶部优先、其次左优先」填满各自的格。
+///
+/// 一整行只有小卡时行高收到半格：窗口拉宽把大卡挤到上面几行后，小卡不会再独自撑出一整行、
+/// 卡下面留出一整块空白，而是一条半高小卡从左往右铺过去。
 ///
 /// 小卡在 XAML 里用 <see cref="SmallCardProperty"/> 标记；顺序沿用 <see cref="TrendCardPanel.Order"/>。
 /// </summary>
@@ -42,16 +45,19 @@ public sealed class TrendBoardPanel : TrendCardPanel
         var layout = BuildLayout(availableSize.Width, cells);
         var cellHeight = MeasureCellHeight(items, cells, layout.SlotWidth);
 
-        foreach (var cell in cells)
+        foreach (var row in layout.Rows)
         {
-            var cellSize = cell.Small
-                ? new Size(layout.SlotWidth / 2, cellHeight / 2)
-                : new Size(layout.SlotWidth, cellHeight);
-            foreach (var index in cell.Items)
-                items[index].Measure(cellSize);
+            foreach (var cell in row.Cells)
+            {
+                var size = cell.Small
+                    ? new Size(layout.SlotWidth / 2, cellHeight / 2)
+                    : new Size(layout.SlotWidth, cellHeight);
+                foreach (var index in cell.Items)
+                    items[index].Measure(size);
+            }
         }
 
-        var height = cellHeight * layout.Rows.Count + Spacing * Math.Max(0, layout.Rows.Count - 1);
+        var height = TotalHeight(layout.Rows, cellHeight, Math.Max(0, Spacing));
         var width = double.IsInfinity(availableSize.Width) ? layout.UsedWidth : availableSize.Width;
         return new Size(width, height);
     }
@@ -64,57 +70,61 @@ public sealed class TrendBoardPanel : TrendCardPanel
         var cells = BuildCells(items);
         var layout = BuildLayout(finalSize.Width, cells);
         var cellHeight = MeasureCellHeight(items, cells, layout.SlotWidth);
+        var spacing = Math.Max(0, Spacing);
         var half = cellHeight / 2;
         var halfWidth = layout.SlotWidth / 2;
 
         var y = 0d;
         foreach (var row in layout.Rows)
         {
-            var x = 0d;
-            var c = 0;
-            while (c < row.Count)
+            // 只有小卡的一行：半高行，从左往右铺满整行再换行，行高按实际用到的行数收
+            if (!row.HasBig)
             {
-                var cell = row[c];
-                if (!cell.Small)
-                {
-                    items[cell.Items[0]].Arrange(new Rect(x, y, layout.SlotWidth, cellHeight));
-                    x += layout.SlotWidth + Spacing;
-                    c++;
-                    continue;
-                }
-
-                // 同一行连续的几张半高小卡共用一块区域：先把上面一行从左铺满，再落到下面一行
-                var startX = x;
-                var cards = new List<int>(8);
-                while (c < row.Count && row[c].Small)
-                {
-                    cards.AddRange(row[c].Items);
-                    x += row[c].Units * (layout.SlotWidth + Spacing);
-                    c++;
-                }
-
-                // 两张以内直接上下叠（正好一张大卡高）；更多就先铺满上面一行、换行后从左边接着排。
-                // 这一组就是本行最后一段时，能一直铺到行尾，不留半截空位。
-                var limitX = c >= row.Count ? layout.RowWidth : x;
-                var slots = (int)Math.Floor((limitX - startX) / halfWidth + 1e-6);
-                var perLine = cards.Count <= 2 ? 1 : Math.Clamp(slots, 1, cards.Count);
-                for (var k = 0; k < cards.Count; k++)
+                var perLine = Math.Max(1, layout.Columns * 2);
+                for (var k = 0; k < row.Cards.Count; k++)
                 {
                     var line = k / perLine;
                     var col = k % perLine;
-                    items[cards[k]].Arrange(new Rect(
-                        startX + col * halfWidth, y + line * half, halfWidth, half));
+                    items[row.Cards[k]].Arrange(new Rect(
+                        col * halfWidth, y + line * half, halfWidth, half));
                 }
+
+                y += row.Height(cellHeight) + spacing;
+                continue;
             }
 
-            y += cellHeight + Spacing;
+            // 和大卡同行：每格按自己的宽度铺，半列上下两枚，先上后下、先左后右
+            var x = 0d;
+            foreach (var cell in row.Cells)
+            {
+                if (!cell.Small)
+                {
+                    items[cell.Items[0]].Arrange(new Rect(x, y, layout.SlotWidth, cellHeight));
+                    x += layout.SlotWidth + spacing;
+                    continue;
+                }
+
+                var perLine = Math.Max(1, cell.CardColumns);
+                for (var k = 0; k < cell.Items.Count; k++)
+                {
+                    var line = k / perLine;
+                    var col = k % perLine;
+                    items[cell.Items[k]].Arrange(new Rect(
+                        x + col * halfWidth, y + line * half, halfWidth, half));
+                }
+
+                x += cell.Units * layout.SlotWidth + spacing;
+            }
+
+            y += cellHeight + spacing;
         }
 
         return finalSize;
     }
 
     /// <summary>
-    /// 每个格子装什么：大卡一格一张；连续的小卡按最多四枚一格均分（5 枚 → 3+2），
+    /// 每个格子装什么：大卡一格一张；连续的小卡按最多四枚一格，先装满上一格再开下一格
+    /// （5 枚 → 4+1），空位只留在整块末尾，不会在两块中间各挖一个洞。
     /// 两张及以内占半列、三到四张占整列。
     /// </summary>
     private static List<Cell> BuildCells(IReadOnlyList<Control> items)
@@ -135,14 +145,11 @@ public sealed class TrendBoardPanel : TrendCardPanel
             var start = i;
             while (i < items.Count && GetSmallCard(items[i])) i++;
 
-            var run = i - start;
-            var cellCount = Math.Max(1, (int)Math.Ceiling(run / 4d));
-            var perCell = (int)Math.Ceiling(run / (double)cellCount);
-            for (var offset = 0; offset < run; offset += perCell)
+            for (var offset = start; offset < i; offset += 4)
             {
                 var group = new Cell(true);
-                for (var k = offset; k < Math.Min(run, offset + perCell); k++)
-                    group.Items.Add(start + k);
+                for (var k = offset; k < Math.Min(i, offset + 4); k++)
+                    group.Items.Add(k);
                 cells.Add(group);
             }
         }
@@ -199,14 +206,14 @@ public sealed class TrendBoardPanel : TrendCardPanel
         }
 
         // 行内按列宽为单位紧密排：大卡算 1 列，两张以内的小卡算半列；装不下就换行。
-        var rows = new List<List<Cell>>();
+        var rows = new List<Row>();
         var current = new List<Cell>();
         var used = 0d;
         foreach (var cell in cells)
         {
             if (current.Count > 0 && used + cell.Units > columns + 1e-6)
             {
-                rows.Add(current);
+                rows.Add(BuildRow(current, columns));
                 current = new List<Cell>();
                 used = 0;
             }
@@ -215,10 +222,35 @@ public sealed class TrendBoardPanel : TrendCardPanel
             used += cell.Units;
         }
 
-        if (current.Count > 0) rows.Add(current);
+        if (current.Count > 0) rows.Add(BuildRow(current, columns));
 
         var usedWidth = slotWidth * columns + spacing * Math.Max(0, columns - 1);
-        return new LayoutInfo(slotWidth, rows, usedWidth);    }
+        return new LayoutInfo(slotWidth, columns, rows, usedWidth);
+    }
+
+    /// <summary>一行里没有大卡时，把小卡拼成一条半高带：按行宽算每行能放几枚，行数决定这一行收多高。</summary>
+    private static Row BuildRow(List<Cell> cells, int columns)
+    {
+        var row = new Row(cells);
+        if (row.HasBig) return row;
+
+        foreach (var cell in cells) row.Cards.AddRange(cell.Items);
+        var perLine = Math.Max(1, columns * 2);
+        row.Lines = Math.Max(1, (int)Math.Ceiling(row.Cards.Count / (double)perLine));
+        return row;
+    }
+
+    private static double TotalHeight(List<Row> rows, double cellHeight, double spacing)
+    {
+        var height = 0d;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            height += rows[i].Height(cellHeight);
+            if (i < rows.Count - 1) height += spacing;
+        }
+
+        return height;
+    }
 
     private sealed class Cell
     {
@@ -230,11 +262,36 @@ public sealed class TrendBoardPanel : TrendCardPanel
 
         /// <summary>占几列宽：大卡 1 列；两张及以内的小卡 0.5 列，三到四张 1 列。</summary>
         public double Units => !Small ? 1 : Items.Count <= 2 ? 0.5 : 1;
+
+        /// <summary>这一格里横向能并排几枚小卡：半个列宽一枚，一整列两枚。</summary>
+        public int CardColumns => Math.Max(1, (int)Math.Round(Units * 2));
     }
 
-    private readonly record struct LayoutInfo(double SlotWidth, List<List<Cell>> Rows, double UsedWidth)
+    /// <summary>一行格子，外加「只有小卡」时的半高带排法。</summary>
+    private sealed class Row
     {
-        /// <summary>一整行铺满时的右边界，小卡可以铺到这里。</summary>
-        public double RowWidth => UsedWidth;
+        public Row(List<Cell> cells) => Cells = cells;
+
+        public List<Cell> Cells { get; }
+
+        /// <summary>这一行里所有小卡的顺序（只在小卡行里用）。</summary>
+        public List<int> Cards { get; } = new();
+
+        public bool HasBig
+        {
+            get
+            {
+                foreach (var cell in Cells)
+                    if (!cell.Small) return true;
+                return false;
+            }
+        }
+
+        /// <summary>只有小卡的一行里，半高带铺了几行。</summary>
+        public int Lines { get; set; } = 1;
+
+        public double Height(double cellHeight) => HasBig ? cellHeight : Lines * (cellHeight / 2);
     }
+
+    private sealed record LayoutInfo(double SlotWidth, int Columns, List<Row> Rows, double UsedWidth);
 }

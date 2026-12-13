@@ -26,6 +26,7 @@ public partial class HotkeyToastWindow : Window
     private readonly ScaleTransform _progressScale = new();
     private readonly Geometry? _boltIcon;
     private readonly Geometry? _cameraIcon;
+    private readonly Geometry? _deviceIcon;
 
     private Action? _onClicked;
     private Action? _dismiss;
@@ -37,6 +38,9 @@ public partial class HotkeyToastWindow : Window
         _boltIcon = IconPath.Data;
         _cameraIcon = Geometry.Parse(
             "M12,4.5 A7.5,7.5 0 1 1 12,19.5 A7.5,7.5 0 1 1 12,4.5 M12,9 A3,3 0 1 1 12,15 A3,3 0 1 1 12,9");
+        // 离线设备用的信号图标：和 GeoWifi 同形，两段弧 + 底部圆点
+        _deviceIcon = Geometry.Parse(
+            "M5,11.5 A7,7 0 0 1 19,11.5 M8.5,14.5 A3.5,3.5 0 0 1 15.5,14.5 M12,17.5 m-1.2,0 a1.2,1.2 0 1 0 2.4,0 a1.2,1.2 0 1 0 -2.4,0");
         // 可点击的提示走 Card 命中；普通提示 IsHitTestVisible=false，不挡鼠标
         Card.PointerReleased += (_, _) =>
         {
@@ -72,6 +76,7 @@ public partial class HotkeyToastWindow : Window
         {
             HotkeyToastGlyph.Clock => ClockIcon,
             HotkeyToastGlyph.Camera => _cameraIcon,
+            HotkeyToastGlyph.Device => _deviceIcon,
             _ => _boltIcon
         };
         StateText.Text = kind switch

@@ -168,11 +168,14 @@ public partial class DataCardWindow : Window, IDesktopWindow, IWidgetWindow
         Position = new PixelPoint(x, y);
     }
 
+    /// <summary>
+    /// 卡片高度，一律 DIP：<see cref="Bounds"/> 已经是布局单位，再除 RenderScaling 会把高度算小；
+    /// 需要物理像素的地方（如 <see cref="MonitorLayout.Pixels"/>、屏幕矩形换算）自己乘缩放。
+    /// </summary>
     private double HeightDip()
     {
-        var scale = RenderScaling > 0 ? RenderScaling : 1;
         if (_vm.Height > 1) return _vm.Height;
-        if (Bounds.Height > 1) return Bounds.Height / scale;
+        if (Bounds.Height > 1) return Bounds.Height;
         return _vm.DesignSize.Height;
     }
 

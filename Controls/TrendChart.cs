@@ -1059,6 +1059,9 @@ public class TrendChart : Control, ICustomHitTest
         if (unit == "W")
             return v >= 1000 ? $"{v / 1000:0.##} kW" : $"{v:0} W";
         if (unit == "%") return $"{v:0}{unit}";
+        // 用水按吨：一格通常只有几升到几十升，小数点后留三位才看得出差别
+        if (unit is "吨" or "m³") return $"{v:0.###}{unit}";
+        if (Math.Abs(v) < 1) return $"{v:0.###}{unit}";
         return $"{v:0.#}{unit}";
     }
 

@@ -143,6 +143,16 @@
             <Setter Property="Fill" Value="{DynamicResource DangerBrush}" />
             <Setter Property="Stroke" Value="{DynamicResource DangerBrush}" />
         </Style>
+        <!-- 悬停也在这里补一份：桌面卡是独立控件，本地这两条排在全局悬停规则之后，
+             不补的话鼠标移上去喇叭颜色会被上面的静息色顶回去 -->
+        <Style Selector="Button:pointerover Panel.SndIc.SndOn Path">
+            <Setter Property="Fill" Value="{DynamicResource SndOnHoverBrush}" />
+            <Setter Property="Stroke" Value="{DynamicResource SndOnHoverBrush}" />
+        </Style>
+        <Style Selector="Button:pointerover Panel.SndIc.SndOff Path">
+            <Setter Property="Fill" Value="{DynamicResource SndOffHoverBrush}" />
+            <Setter Property="Stroke" Value="{DynamicResource SndOffHoverBrush}" />
+        </Style>
     </UserControl.Styles>
 
     <!-- 三个状态（骨架 / 空态 / 正常内容）互斥，直接铺在同一个 Panel 里：

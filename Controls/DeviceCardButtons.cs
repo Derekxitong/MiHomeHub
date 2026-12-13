@@ -67,8 +67,3 @@ public sealed class DevicePowerButton : ToggleButton
 {
     protected override Type StyleKeyOverride => typeof(DevicePowerButton);
 }
-
-public sealed class DeviceMoreButton : Button
-{
-    protected override Type StyleKeyOverride => typeof(DeviceMoreButton);
-}

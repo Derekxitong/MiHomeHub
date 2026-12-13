@@ -204,8 +204,9 @@
         <Style Selector="Border.WeatherChip">
             <Setter Property="Height" Value="32" />
             <Setter Property="Padding" Value="10,4,9,4" />
-            <Setter Property="CornerRadius" Value="11" />
-            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+            <Setter Property="CornerRadius" Value="16" />
+            <!-- 底色跟卡片走（CardBrush）：胶囊和下面一排卡片同色，不再是一块比卡片深的灰底 -->
+            <Setter Property="Background" Value="{DynamicResource CardBrush}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Transitions">
@@ -215,7 +216,7 @@
             </Setter>
         </Style>
         <Style Selector="Border.WeatherChip:pointerover">
-            <Setter Property="Background" Value="{DynamicResource Surface5Brush}" />
+            <Setter Property="Background" Value="{DynamicResource Card2Brush}" />
         </Style>
         <!-- 图标走和首页其它图标同一套画法：24 网格细线，交给 Viewbox 缩到 16 后把描边补回去 -->
         <Style Selector="Path.WeatherIc">
@@ -426,12 +427,13 @@
                                                Foreground="{DynamicResource AmberTextBrush}" />
                                 </Button>
                             </StackPanel>
-                            <!-- 鼠标压到卡上才浮现：直接打开「电量统计」倍率弹窗。浮在标题列右侧，
+                            <!-- 鼠标压到卡上才浮现：直接打开倍率设置中心的「用电」页。浮在标题列右侧，
                                  不占布局宽度，平时不会把标题和胶囊挤出一道空档。
                                  标题列够宽就写「电量倍率」，挤了退回「倍率」两个字，保证字始终读得出来 -->
                             <Button Grid.Column="1" Classes="TrendHoverBtn" HorizontalAlignment="Right"
                                     Margin="0,0,6,0"
-                                    Command="{Binding OpenEnergyScaleCommand}"
+                                    Command="{Binding OpenScaleCenterCommand}"
+                                    CommandParameter="power"
                                     ToolTip.Tip="电量倍率：每台设备按原始倍率折算，和米家同口径">
                                 <Panel>
                                     <TextBlock Text="电量倍率"
@@ -491,7 +493,7 @@
                 </Panel>
             </Border>
         </DataTemplate>
-        <!-- 用水卡：与用电卡同构（今日逐小时 / 7 天逐日），数字是升；水表来源只列热水器与净水器 -->
+        <!-- 用水卡：与用电卡同构（今日逐小时 / 7 天逐日），热水器按吨、净水器按升；水表来源只列热水器与净水器 -->
         <DataTemplate x:Key="WaterCardTemplate" x:DataType="vm:MainViewModel">
             <Border Classes="TrendCard">
                 <Panel>
@@ -517,12 +519,20 @@
                                                Foreground="{DynamicResource AmberTextBrush}" />
                                 </Button>
                             </StackPanel>
+                            <!-- 悬停才浮现：打开倍率设置中心的「用水」页，逐台核算用水倍率 -->
+                            <Button Grid.Column="1" Classes="TrendHoverBtn" HorizontalAlignment="Right"
+                                    Margin="0,0,6,0"
+                                    Command="{Binding OpenScaleCenterCommand}"
+                                    CommandParameter="water"
+                                    ToolTip.Tip="用水倍率：每台设备单独折算">
+                                <TextBlock Text="倍率" />
+                            </Button>
                             <ctl:OptionPicker Grid.Column="2" Classes="TrendPick" Compact="True" Pill="True" ShowMeta="False"
                                               MaxWidth="84" Margin="0,0,6,0" VerticalAlignment="Center"
                                               IsVisible="{Binding CanPickWaterRange}"
                                               Options="{Binding WaterRangeOptions}"
                                               SelectedValue="{Binding SelectedWaterRange, Mode=TwoWay}"
-                                              ToolTip.Tip="看今天的逐小时，或近 7 / 30 天、本月每天用了多少升" />
+                                              ToolTip.Tip="看今天的逐小时，或近 7 / 30 天、本月每天用了多少水" />
                             <ctl:OptionPicker Grid.Column="3" Classes="TrendPick" Compact="True" Pill="True" ShowMeta="False"
                                               MaxWidth="136" VerticalAlignment="Center"
                                               IsVisible="{Binding CanPickWaterSource}"
@@ -590,6 +600,14 @@
                                                Foreground="{DynamicResource AmberTextBrush}" />
                                 </Button>
                             </StackPanel>
+                            <!-- 悬停才浮现：打开倍率设置中心的「用气」页 -->
+                            <Button Grid.Column="1" Classes="TrendHoverBtn" HorizontalAlignment="Right"
+                                    Margin="0,0,6,0"
+                                    Command="{Binding OpenScaleCenterCommand}"
+                                    CommandParameter="gas"
+                                    ToolTip.Tip="用气倍率：每台设备单独折算">
+                                <TextBlock Text="倍率" />
+                            </Button>
                             <ctl:OptionPicker Grid.Column="2" Classes="TrendPick" Compact="True" Pill="True" ShowMeta="False"
                                               MaxWidth="84" Margin="0,0,6,0" VerticalAlignment="Center"
                                               IsVisible="{Binding CanPickGasRange}"
@@ -798,7 +816,11 @@
         <DataTemplate x:Key="WeatherCardTemplate" x:DataType="vm:MainViewModel">
             <!-- 和旁边几张数据卡同一个 TrendCard 卡面：底色 / 圆角 / 投影 / 内边距都交给样式，
                  卡里的文字与曲线按主题取色，深浅两套主题下都是同一套卡。 -->
-            <Border Classes="TrendCard">
+            <!-- 卡高钉死在标准档（与 TrendCard 的 MinHeight 同值）：看板的行高取所有大卡里最高的一张，
+                 天气卡有没有「降水概率」那行、悬停展不展开指标，都会让它的自然高度在 150 上下浮动，
+                 换城市时整排大卡就会先缩回去再长出来。高度写死之后内容只在卡内重排，不再参与行高。
+                 天气卡内距 / 字号的改动要保证内容仍塞得进这一档（差值由曲线那一行吸收）。 -->
+            <Border Classes="TrendCard" Height="150">
                 <ctl:WeatherCardControl Forecast="{Binding WeatherForecast}"
                                         CityName="{Binding WeatherCity}"
                                         UpdatedText="{Binding WeatherCardUpdatedText}"
@@ -1216,11 +1238,10 @@
                             FontSize="11.5"
                             Command="{Binding OpenTrendCardEditCommand}"
                             ToolTip.Tip="选择首页显示哪几张卡片" />
-                    <Button Classes="BtnGhost" Content="电量倍率" Height="26" Padding="10,0"
+                    <Button Classes="BtnGhost" Content="倍率设置" Height="26" Padding="10,0"
                             FontSize="11.5"
-                            IsVisible="{Binding HasMetering}"
-                            Command="{Binding OpenEnergyScaleCommand}"
-                            ToolTip.Tip="每台计量设备的用电读数可以乘一个倍率修正" />
+                            Command="{Binding OpenScaleCenterCommand}"
+                            ToolTip.Tip="水电燃气与网速的读数倍率，都在这里按设备调" />
                 </StackPanel>
                 <TextBlock Grid.Column="3" Text="{Binding EnvTrendCaption}"
                            FontSize="11" Foreground="{DynamicResource Text3Brush}"
@@ -1313,11 +1334,10 @@
                         <Button Classes="BtnGhost" Content="编辑" Height="26" Padding="10,0" FontSize="11.5"
                                 VerticalAlignment="Center" Command="{Binding OpenTrendCardEditCommand}"
                                 ToolTip.Tip="选择首页显示哪几张卡片" />
-                        <Button Classes="BtnGhost" Content="电量倍率" Height="26" Padding="10,0" FontSize="11.5"
+                        <Button Classes="BtnGhost" Content="倍率设置" Height="26" Padding="10,0" FontSize="11.5"
                                 VerticalAlignment="Center"
-                                IsVisible="{Binding HasMetering}"
-                                Command="{Binding OpenEnergyScaleCommand}"
-                                ToolTip.Tip="每台计量设备的用电读数可以乘一个倍率修正" />
+                                Command="{Binding OpenScaleCenterCommand}"
+                                ToolTip.Tip="水电燃气与网速的读数倍率，都在这里按设备调" />
                     </StackPanel>
                     <TextBlock Grid.Column="1" Text="{Binding EnvTrendCaption}"
                                FontSize="11" Foreground="{DynamicResource Text3Brush}"

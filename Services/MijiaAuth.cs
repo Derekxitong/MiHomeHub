@@ -146,6 +146,11 @@ public class MijiaAuth
             // 要能看出是文件损坏、DPAPI 换账户，还是磁盘 IO 失败
             DesktopLog.Write($"登录态读取失败，按未登录处理: {ex.GetType().Name}: {ex.Message}");
         }
+        finally
+        {
+            // 设备缓存按账号分文件，这里把当前账号告诉缓存层（空串＝未登录）
+            AccountStore.ActiveUid = a.Auth.UserId;
+        }
         return a;
     }
 
@@ -170,8 +175,23 @@ public class MijiaAuth
         ResetHttp();
     }
 
+    /// <summary>
+    /// 切换到另一个已保存的账号：整套凭证换掉、重置扫码会话并按新账号落盘。
+    /// 调用方随后清空界面数据再重建客户端；<see cref="AccountStore.ActiveUid"/> 同步换过去，
+    /// 设备缓存才会读新账号那一份。
+    /// </summary>
+    public void SwitchTo(AuthData auth)
+    {
+        Auth = auth;
+        ResetHttp();
+        AccountStore.ActiveUid = auth.UserId;
+        Save();
+    }
+
     public void Save()
     {
+        // 当前账号先行：即使这次是临时登录不落盘，缓存分层也要认对账号
+        AccountStore.ActiveUid = Auth.UserId;
         // 临时登录（仅本次生效）：凭证只留在内存，一个字节都不落盘
         if (!PersistToDisk) return;
 

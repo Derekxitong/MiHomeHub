@@ -1232,8 +1232,19 @@ public partial class MainWindow : CustomWindow
         if (IsWithin(src, DeviceDrawerView)) return;
         if (IsWithin(src, DeviceInfoPopup)) return;
         if (IsWithin(src, DeviceMask) || IsWithin(src, DeviceMaskLight)) return;
+        // 模态弹窗盖在抽屉之上（根层 ZIndex 200）：按在弹窗里是在操作弹窗，不能算「点抽屉外面」——
+        // 否则这一击会先走 CloseOverlays，把抽屉连同弹窗自己一起关掉。
+        if (IsWithinDialogPopup(src)) return;
         RuntimeDiagnostics.Note($"outside press closes drawer: src={src.GetType().Name}");
         vm.CloseOverlaysCommand.Execute(null);
+    }
+
+    /// <summary>这一下按的是不是某个模态弹窗（DialogPopup）里的东西。</summary>
+    private static bool IsWithinDialogPopup(Visual src)
+    {
+        for (Visual? v = src; v != null; v = v.GetVisualParent())
+            if (v is DialogPopup) return true;
+        return false;
     }
 
     private void OnSearchBoxPressed(object? sender, PointerPressedEventArgs e)
@@ -1293,13 +1304,22 @@ public partial class MainWindow : CustomWindow
     /// <summary>按下遮罩时详情里是否有气泡开着：这一击只算「退回气泡层」，松手不再关详情。</summary>
     private bool _maskClickLayered;
 
+    /// <summary>这一击是从遮罩自己按下的。别的层（弹窗遮罩等）刚收掉时，抬起可能落到这里，
+    /// 那不是点遮罩，不能把详情一起关掉。</summary>
+    private bool _maskClickPressed;
+
     /// <summary>遮罩按下先记下当时的层级：分层关闭按「按下时」算，不能等松手再看。</summary>
     private void OnMaskPress(object? sender, PointerPressedEventArgs e)
-        => _maskClickLayered = Vm is { IsDrawerOpen: true } vm &&
-                               (vm.IsDrawerPopoverOpen || vm.IsDrawerPopoverRecent);
+    {
+        _maskClickPressed = true;
+        _maskClickLayered = Vm is { IsDrawerOpen: true } vm &&
+                            (vm.IsDrawerPopoverOpen || vm.IsDrawerPopoverRecent);
+    }
 
     private void OnMaskClick(object? sender, PointerReleasedEventArgs e)
     {
+        if (!_maskClickPressed) return;
+        _maskClickPressed = false;
         if (_maskClickLayered)
         {
             _maskClickLayered = false;

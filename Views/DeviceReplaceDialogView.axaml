@@ -157,7 +157,7 @@
 
         <ctl:DialogPopup.Footer>
             <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0"
-                    Padding="0,14,0,0" Margin="0,0,0,4">
+                    Padding="0,14,0,0" Margin="28,0,22,20">
                 <Grid ColumnDefinitions="*,Auto">
                     <Button Classes="BtnGhost" Height="34" VerticalAlignment="Center"
                             Content="{Binding ReplaceUndoText}"

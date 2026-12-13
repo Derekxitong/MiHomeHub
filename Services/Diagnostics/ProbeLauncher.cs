@@ -40,6 +40,17 @@ internal static class ProbeLauncher
             return true;
         }
 
+        // 单台设备 MIoT 规格探针（只读）：落盘设备级 getspec 原始 JSON，逐服务打印 siid 与属性，
+        // 用来核对多电机窗帘（前后双排）到底有几个 curtain 服务、服务名怎么写的。
+        var csp = Array.FindIndex(args, a => a.Equals("--curtain-spec-probe", StringComparison.OrdinalIgnoreCase));
+        if (csp >= 0)
+        {
+            var did = csp + 1 < args.Length && !args[csp + 1].StartsWith("--", StringComparison.Ordinal) ? args[csp + 1] : "";
+            var model = ReadOption(args, "--model");
+            Services.CurtainSpecProbe.RunAsync(did, model).GetAwaiter().GetResult();
+            return true;
+        }
+
         // 云回看下载 / 拼接 / 解码自检（只读）：取一条事件，落一份 MP4 并数帧。
         var ccp = Array.FindIndex(args, a => a.Equals("--camera-cloud-probe", StringComparison.OrdinalIgnoreCase));
         if (ccp >= 0)
@@ -222,7 +233,7 @@ internal static class ProbeLauncher
         }
 
         // 房间归属自检（只读）：每家庭对账「设备列表条数 / 房间表 did 数 / 未分配清单」，
-        // 用来分清新设备漏拉是卡在设备列表分页，还是房间表被 300 配额截断。
+        // 用来分清新设备漏拉、房间没归属，还是房间表被 300 配额截断。
         if (args.Any(a => string.Equals(a, "--room-verify", StringComparison.OrdinalIgnoreCase)))
         {
             RoomVerifyProbe.RunAsync().GetAwaiter().GetResult();

@@ -123,6 +123,36 @@ public partial class MainViewModel : ObservableObject
             .OrderBy(d => d.IsOnline ? 0 : 1)
             .ToList();
 
+    /// <summary>
+    /// 监控大屏上每一路摄像头的实际先后：默认在线优先、按名称，用户在大屏「布局」里拖过就按拖出来的次序，
+    /// 没排到的接在后面。双镜头的两颗镜头各占一格，这里每台只算一次，按它最靠前那一格排。
+    /// 桌面监控卡的换摄像头浮层照这一份排，两处看到的先后永远对得上。
+    /// </summary>
+    public IReadOnlyList<MijiaDevice> CamerasInWallOrder
+    {
+        get
+        {
+            var cameras = CamerasForWall;
+            var order = AppSettingsStore.GetCameraWallOrder();
+            if (order.Count == 0) return cameras;
+
+            var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (var i = 0; i < order.Count; i++) rank.TryAdd(order[i], i);
+
+            int RankOf(MijiaDevice camera)
+            {
+                // 双摄：一号镜头那一格为主，整台被拖到第二颗镜头后面时也认那格的位置
+                if (rank.TryGetValue(CameraGo2Rtc.StreamName(camera.Did, false), out var first)) return first;
+                return rank.TryGetValue(CameraGo2Rtc.StreamName(camera.Did, true), out var second)
+                    ? second
+                    : int.MaxValue;
+            }
+
+            // OrderBy 是稳定排序：没排过的（MaxValue）仍按上面的在线优先、名称走
+            return cameras.OrderBy(RankOf).ToList();
+        }
+    }
+
     partial void OnHasSpeakerChanged(bool value)
     {
         OnPropertyChanged(nameof(TrayMediaSlot));
@@ -497,25 +527,12 @@ public partial class MainViewModel : ObservableObject
         VoiceHintIsError = isError;
     }
 
-    /// <summary>抽屉里的播放/暂停：优先专用动作，其次 toggle-play，最后退化成文本指令。</summary>
+    /// <summary>抽屉里的播放/暂停：与音乐浮层、桌面媒体卡走同一条链路，按下后状态与按钮保持一致。</summary>
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ToggleSpeakerPlayAsync()
     {
         if (DrawerDevice is not { IsSpeaker: true } d) return;
-        var play = !d.IsPlaying;
-
-        if (d.PlaySiid > 0 || d.TogglePlaySiid > 0 || d.HasTextDirective)
-        {
-            var sent = await RunSpeakerPowerAsync(d, play);
-            if (!sent) return;
-            d.IsPlaying = play;
-            d.PlayingState = play ? 1 : 2;   // 先按指令猜一态，下一拍 playing-state 回读会纠正
-            Log($"{d.Name} → {(play ? "播放" : "暂停")}");
-        }
-        else
-        {
-            Log($"{d.Name} 不支持播放控制");
-        }
+        await ToggleSpeakerPlaybackAsync(d);
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
@@ -568,23 +585,191 @@ public partial class MainViewModel : ObservableObject
     private async Task MediaTogglePlayAsync()
     {
         if (DefaultSpeaker is not { } d) return;
-        var play = !MediaIsPlaying;
-        if (d.PlaySiid > 0 || d.TogglePlaySiid > 0 || d.HasTextDirective)
+        await ToggleSpeakerPlaybackAsync(d);
+    }
+
+    /// <summary>
+    /// 播放 / 暂停的唯一入口：抽屉、音乐浮层、桌面媒体卡都落到这里。
+    /// 暂停不能「把指令发出去就算完」——小爱 mini 这类只有文本指令的音箱经常回了成功却还在放，
+    /// 所以停下统一走 <see cref="StopSpeakerPlaybackAsync"/> 的回读校验。
+    /// </summary>
+    private async Task ToggleSpeakerPlaybackAsync(MijiaDevice d)
+    {
+        if (d.PlaySiid <= 0 && d.TogglePlaySiid <= 0 && !d.HasTextDirective)
         {
-            var sent = await RunSpeakerPowerAsync(d, play);
-            if (!sent) return;
-            d.IsPlaying = play;
-            d.PlayingState = play ? 1 : 2;   // 先按指令猜一态，下一拍 playing-state 回读会纠正
+            Log($"{d.Name} 不支持播放控制");
+            return;
+        }
+
+        var play = !IsSpeakerPlaying(d);
+        var sent = play
+            ? await RunSpeakerPowerAsync(d, true)
+            : await StopSpeakerPlaybackAsync(d);
+        if (!sent) return;
+
+        d.IsPlaying = play;
+        d.PlayingState = play ? 1 : 2;   // 先按指令猜一态，下一拍 playing-state 回读会纠正
+        if (play) _speakerStartedAt[d.Did] = Environment.TickCount64;
+        else _speakerStartedAt.Remove(d.Did);
+
+        // 默认音箱的曲目卡跟着一起翻，抽屉与浮层不会各说一套
+        var isMediaSpeaker = string.Equals(d.Did, MediaSpeaker?.Did, StringComparison.Ordinal);
+        if (isMediaSpeaker)
+        {
             MediaTrack.HasStatus = true;
             MediaTrack.IsPlaying = play;
             MediaTrack.StatusText = play ? "播放中" : "已暂停";
             if (_mediaTrackTimer is not null)
                 _mediaTrackTimer.Interval = TimeSpan.FromSeconds(play ? 5.5 : 12);
-            AccelerateSpeakerStateSync(d);
-            Log($"{d.Name} → {(play ? "播放" : "暂停")}");
-            _ = RefreshMediaTrackSoonAsync();
         }
-        else Log($"{d.Name} 不支持播放控制");
+
+        AccelerateSpeakerStateSync(d);
+        Log($"{d.Name} → {(play ? "播放" : "暂停")}");
+        if (isMediaSpeaker) _ = RefreshMediaTrackSoonAsync();
+    }
+
+    /// <summary>
+    /// App 刚给这台音箱起播的时间：短时间内重复点击一律按「正在播」处理，
+    /// 避免小爱状态还没落定（或根本读不回来）时又发一次「播放音乐」，把音乐从头重放。
+    /// </summary>
+    private readonly Dictionary<string, long> _speakerStartedAt = new(StringComparer.Ordinal);
+
+    /// <summary>音箱当前算不算在播：默认音箱优先用小爱曲目状态，其余看 MIoT 的播放回读。</summary>
+    private bool IsSpeakerPlaying(MijiaDevice d)
+    {
+        if (_speakerStartedAt.TryGetValue(d.Did, out var at) &&
+            Environment.TickCount64 - at < 15_000)
+        {
+            return true;
+        }
+        if (string.Equals(d.Did, MediaSpeaker?.Did, StringComparison.Ordinal) && MediaTrack.HasStatus)
+            return MediaTrack.IsPlaying;
+        return d.IsPlaying || d.PlayingState == 1;
+    }
+
+    /// <summary>
+    /// 暂停 / 停止音箱。下发后回读一次，确实停了才算成功；还在播就依次换小爱播放器的
+    /// pause → stop，直到声音真的停住。只认云端回包的话，小爱 mini 会停在「已暂停」但一直在放。
+    /// </summary>
+    private async Task<bool> StopSpeakerPlaybackAsync(MijiaDevice d)
+    {
+        if (_client is not { } client) return false;
+        if (!d.IsOnline)
+        {
+            Log($"{d.Name} 离线，指令未下发");
+            return false;
+        }
+        if (d.IsBusy) return false;
+
+        d.IsBusy = true;
+        d.PendingUntilMs = Environment.TickCount64 + SuppressMs;
+        try
+        {
+            var isMediaSpeaker = string.Equals(d.Did, MediaSpeaker?.Did, StringComparison.Ordinal);
+
+            // 电台是实时流，pause 对它无效，必须用 stop 才会静音
+            if (isMediaSpeaker && MediaTrack.IsRadio)
+            {
+                _mina ??= new MinaClient(_auth);
+                if (await _mina.PlayOperationAsync(d.Did, "stop"))
+                {
+                    Log($"{d.Name} 已停止电台");
+                    return true;
+                }
+                Log($"{d.Name} 停止电台失败：{_mina.LastError ?? "未知原因"}");
+            }
+
+            var sent = false;
+            try
+            {
+                if (d.PauseSiid > 0)
+                {
+                    await client.RunActionAsync(d.TargetDid, d.PauseSiid, d.PauseAiid);
+                    sent = true;
+                }
+                else if (d.TogglePlaySiid > 0)
+                {
+                    await client.RunActionAsync(d.TargetDid, d.TogglePlaySiid, d.TogglePlayAiid);
+                    sent = true;
+                }
+                else if (d.HasTextDirective)
+                {
+                    await client.SendTextDirectiveAsync(d, "暂停播放", silent: true);
+                    sent = true;
+                }
+                else
+                {
+                    sent = await TryMinaPlayOperationAsync(d, "pause");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"{d.Name} 暂停指令失败：{ex.Message}");
+            }
+
+            // 回读确认：读不到状态（老机型没 playing-state、小爱接口也不通）时不硬猜，
+            // 继续走小爱播放器兜底，pause 之后再补一个 stop，保证声音能停。
+            var playing = await ReadSpeakerPlayingAsync(d, 800);
+            if (playing == false) return true;
+
+            _mina ??= new MinaClient(_auth);
+            if (await _mina.PlayOperationAsync(d.Did, "pause"))
+            {
+                playing = await ReadSpeakerPlayingAsync(d, 600);
+                if (playing != true)
+                {
+                    Log($"{d.Name} 已改用小爱通道暂停");
+                    return true;
+                }
+            }
+            if (await _mina.PlayOperationAsync(d.Did, "stop"))
+            {
+                Log($"{d.Name} 暂停没生效，已改发停止");
+                return true;
+            }
+
+            Log($"{d.Name} 停止失败：{_mina.LastError ?? "未知原因"}");
+            return playing is null && sent;
+        }
+        finally
+        {
+            d.IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// 回读这台音箱是否还在播：小爱状态与 MIoT playing-state 两边都问，
+    /// 任一边说在播就算在播（有的机型一边会误报停止）；两边都读不到返回 null。
+    /// </summary>
+    private async Task<bool?> ReadSpeakerPlayingAsync(MijiaDevice d, int delayMs)
+    {
+        if (delayMs > 0) await Task.Delay(delayMs);
+
+        bool? mina = null;
+        try
+        {
+            _mina ??= new MinaClient(_auth);
+            var status = await _mina.GetPlayStatusAsync(d.Did).WaitAsync(TimeSpan.FromSeconds(4));
+            if (status is not null) mina = status.Status == 1;
+        }
+        catch (TimeoutException) { /* 回读超时就交给 MIoT 判断，不影响已经下发的指令 */ }
+        catch { /* 回读只为校验，失败不改变下发结果 */ }
+
+        bool? miot = null;
+        if (d.PlayingStateSiid > 0 && _client is { } client)
+        {
+            try
+            {
+                var key = (d.TargetDid, d.PlayingStateSiid, d.PlayingStatePiid);
+                var map = await client.ReadPropsAsync(new List<(string, int, int)> { key });
+                if (map.TryGetValue(key, out var v) && v is not null) miot = ToInt(v) == 1;
+            }
+            catch { /* 同上的校验用途，读不到就按未知处理 */ }
+        }
+
+        if (mina == true || miot == true) return true;
+        if (mina == false || miot == false) return false;
+        return null;
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
@@ -1075,10 +1260,16 @@ public partial class MainViewModel : ObservableObject
         d.PendingUntilMs = Environment.TickCount64 + SuppressMs;
         try
         {
+            // 曲目队列 / 电台这些状态都属于「默认音箱」那只卡；抽屉里控的是别的音箱时不能拿它的状态来判
+            var ownsMediaCard = string.Equals(d.Did, MediaSpeaker?.Did, StringComparison.Ordinal);
+            var launchEmptyQueue = ownsMediaCard
+                ? (!MediaTrack.HasQueue && !MediaTrack.IsPlaying &&
+                   (!MediaTrack.HasTrack || MediaTrack.IsRadio))
+                : d.PlaySiid <= 0 && d.TogglePlaySiid <= 0;
+
             // 空队列先按用户要求直接给小爱下发“播放音乐”文本指令；
             // 文本指令被云端拦下时再退回播放器拉流，避免点了播放没反应。
-            if (play && !MediaTrack.HasQueue && !MediaTrack.IsPlaying &&
-                (!MediaTrack.HasTrack || MediaTrack.IsRadio))
+            if (play && launchEmptyQueue)
             {
                 if (d.HasTextDirective)
                 {
@@ -1090,7 +1281,7 @@ public partial class MainViewModel : ObservableObject
                         d.PendingUntilMs = Environment.TickCount64 + SuppressMs;
                         Log($"{d.Name} 空队列，已发送「播放音乐」");
                         AccelerateSpeakerStateSync(d);
-                        _ = PollMediaTrackAsync(true);
+                        if (ownsMediaCard) _ = PollMediaTrackAsync(true);
                         return true;
                     }
                     catch (Exception ex)
@@ -1098,11 +1289,12 @@ public partial class MainViewModel : ObservableObject
                         Log($"{d.Name} 「播放音乐」指令失败：{ex.Message}");
                     }
                 }
-                if (await TryStartRadioAsync(d)) return true;
+                // 兜底电台只能挂在默认音箱的卡面上，别的音箱起流会让卡面张冠李戴
+                if (ownsMediaCard && await TryStartRadioAsync(d)) return true;
             }
 
             // 电台是实时流，pause 指令对它无效，必须用 stop 才会静音。
-            if (!play && MediaTrack.IsRadio)
+            if (!play && ownsMediaCard && MediaTrack.IsRadio)
             {
                 _mina ??= new MinaClient(_auth);
                 if (await _mina.PlayOperationAsync(d.Did, "stop"))
