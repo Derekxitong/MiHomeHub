@@ -23,6 +23,23 @@ public sealed class CameraVideoDecoder : IDisposable
     private const string HevcDll = "libde265-0";
     private const string AvcDll = "openh264";
 
+    static CameraVideoDecoder()
+    {
+        // 上游的 "libde265-0" 是 macOS/Windows 的命名（libde265-0.dll / libde265.0.dylib）。
+        // Linux 发行版给的是 libde265.so.0（Arch 的 libde265 包同时提供 libde265.so），
+        // DllImport 不会自己把 "-0" 换成 ".so.0"，这里显式映射一次。
+        if (!OperatingSystem.IsLinux()) return;
+        NativeLibrary.SetDllImportResolver(typeof(CameraVideoDecoder).Assembly, static (name, _, _) =>
+        {
+            if (!name.Contains("de265", StringComparison.OrdinalIgnoreCase)) return IntPtr.Zero;
+            foreach (var candidate in new[] { "libde265.so.0", "libde265.so" })
+            {
+                if (NativeLibrary.TryLoad(candidate, out var handle)) return handle;
+            }
+            return IntPtr.Zero;
+        });
+    }
+
     // ── libde265（HEVC）──────────────────────────────────────
     [DllImport(HevcDll)] private static extern IntPtr de265_new_decoder();
     [DllImport(HevcDll)] private static extern int de265_free_decoder(IntPtr dec);

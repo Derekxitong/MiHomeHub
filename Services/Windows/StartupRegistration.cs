@@ -4,6 +4,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
+using MiHomeHub.Services.Linux;
 using MiHomeHub.Services.MacOS;
 
 namespace MiHomeHub.Services.Windows;
@@ -36,6 +37,13 @@ public static class StartupRegistration
         // macOS：开机启动 = LaunchAgent（~/Library/LaunchAgents/com.mihomehub.app.plist）
         if (OperatingSystem.IsMacOS())
             return ExecutablePath is { } exe && MacOsLaunchAgent.IsEnabled(exe);
+        // Linux：XDG Autostart（~/.config/autostart/*.desktop）
+        if (OperatingSystem.IsLinux())
+            return LinuxAutostart.IsEnabled();
+        // 其它平台（含未来的 BSD）没有后端：必须提前返回，否则会继续走 HKCU Run 注册表分支，
+        // 裸调 advapi32，而本方法是 MainViewModel 的字段初始化器，异常会掀翻整个进程。
+        if (!OperatingSystem.IsWindows())
+            return false;
         return Command is { } cmd && string.Equals(Read(), cmd, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -49,6 +57,14 @@ public static class StartupRegistration
             _lastError = MacOsLaunchAgent.LastError;
             return ok;
         }
+        if (OperatingSystem.IsLinux())
+        {
+            var ok = LinuxAutostart.Apply(enabled);
+            _lastError = LinuxAutostart.LastError;
+            return ok;
+        }
+        // 其它平台：提前返回，别落到 HKCU Run 分支去踩 advapi32。
+        if (!OperatingSystem.IsWindows()) return false;
         var cmd = Command;
         if (cmd is null) return false;
         return enabled ? Write(cmd) : Delete();
@@ -72,6 +88,13 @@ public static class StartupRegistration
                 _lastError = MacOsLaunchAgent.LastError;
                 return;
             }
+            if (OperatingSystem.IsLinux())
+            {
+                LinuxAutostart.Sync(AppSettingsStore.AutoStart);
+                _lastError = LinuxAutostart.LastError;
+                return;
+            }
+            if (!OperatingSystem.IsWindows()) return;
             if (!AppSettingsStore.AutoStart) return;
             var cmd = Command;
             if (cmd is null || string.Equals(Read(), cmd, StringComparison.OrdinalIgnoreCase)) return;

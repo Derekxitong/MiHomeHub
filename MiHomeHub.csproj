@@ -136,6 +136,10 @@
     <PackageReference Include="Avalonia" Version="11.3.9" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.9" />
     <PackageReference Include="Avalonia.Svg.Skia" Version="11.3.0" />
+    <!-- Linux：传递依赖带进来的是 2.88.9（libSkiaSharp 88.1），与 Avalonia 11.3.9 需要的
+         [116.0,117.0) 不匹配，运行时报 "The version of the native libSkiaSharp library (88.1)
+         is incompatible"。显式抬到 3.116.1。 -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.116.1" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.9" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <!-- 摄像头声音：G.711 解码后的 PCM 直接推给 Windows 音频输出，不依赖系统外置播放器 -->
