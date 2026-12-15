@@ -242,7 +242,13 @@ public partial class MainWindow : CustomWindow
         // 这一帧「0 透明度 Show + Hide」只为放掉 Windows 合成器里的 D3D 纹理。
         // macOS 上 Show() 会把窗口重新 order front 并把应用拉到前台，紧接着 800ms 的
         // 前台巡检就把它当成「点了 Dock 图标」，刚收起的主界面 4~7 秒后自己弹回来。
-        if (OperatingSystem.IsMacOS()) return;
+        //
+        // Linux 同样跳过，而且更严重：X11 下这次「Opacity=0 的 Show 一帧」会
+        //   1) 让窗口以 opacity=0 的状态 map 出来 —— 用户点托盘唤回时看到的
+        //      「任务栏有图标、屏幕上没有实体」就是它；
+        //   2) 实测这次 Show 之后进程直接退出（日志停在 `[show] after base.Show() opacity=0`）。
+        // Linux 没有 D3D 纹理要放，这套优化在这里纯属副作用。
+        if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) return;
         _gpuReleaseTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _gpuReleaseTimer.Tick -= OnGpuReleaseTick;
         _gpuReleaseTimer.Tick += OnGpuReleaseTick;
@@ -590,6 +596,21 @@ public partial class MainWindow : CustomWindow
         if (screen is null) return;
 
         var work = screen.WorkingArea;
+        // X11（Linux）的 _NET_WORKAREA 是「所有输出合并成的一个矩形」，多屏时会横跨全部显示器。
+        // 拿它最大化会把窗口铺到两块屏上：标题栏落在另一块屏的顶部被那块屏的面板盖住，
+        // 最大化/还原按钮也跟着点不到（用户报「多屏下点最大化遮住顶栏和缩放按键」）。
+        // 这里先把它裁到本屏范围，再做后续计算。
+        if (OperatingSystem.IsLinux())
+        {
+            var bounds = screen.Bounds;
+            var left = Math.Max(work.X, bounds.X);
+            var top = Math.Max(work.Y, bounds.Y);
+            var right = Math.Min(work.Right, bounds.Right);
+            var bottom = Math.Min(work.Bottom, bounds.Bottom);
+            work = right - left > 0 && bottom - top > 0
+                ? new PixelRect(left, top, right - left, bottom - top)
+                : bounds;
+        }
         // 工作区为空（屏幕对象刚失效 / 显示器热插拔的瞬态）时不能往下走：
         // 一旦把尺寸设成 0，窗口会塌成 0×0，随后平台按最小尺寸回弹，
         // 每弹一次就把最小尺寸加到窗口上（实测 1668 → 2648 → 3628 … 一路涨到几万），
@@ -673,6 +694,9 @@ public partial class MainWindow : CustomWindow
     /// </summary>
     private void RestoreFromMaximize(Point? grabPoint = null)
     {
+        // Linux 上最大化是 KWin 做的：先让它退出最大化，否则后面写的几何会被它按最大化再套一遍。
+        if (OperatingSystem.IsLinux() && WindowState == WindowState.Maximized)
+            WindowState = WindowState.Normal;
         // 还原是「缩回 + 搬回 + 撤留白」三件事，中间态的画布尺寸不算数：
         // 不然内容会先按「全屏、无留白」排一遍版，隔一帧再按「普通、有留白」排一遍，
         // 用户看到的就是缩小的那一下抖一下 / 卡一下。这里只按最终几何排一次。
@@ -916,6 +940,25 @@ public partial class MainWindow : CustomWindow
                 return;
             }
 
+            if (OperatingSystem.IsLinux())
+            {
+                // KWin 自己最大化（双击标题栏 / 系统快捷键 / 我们的按钮都走这里）：
+                // 认下状态即可，别改回 Normal 再自己铺 —— 那样就绕回"用合并 workarea"的老问题。
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (WindowState != WindowState.Maximized) return;
+                    if (!_isMaximized)
+                    {
+                        CaptureNormalBounds();
+                        _isMaximized = true;
+                        SetSurfaceMaximized(true);
+                    }
+                    _maximizedPosition = Position;
+                    _maximizedSize = new Size(Width, Height);
+                }, DispatcherPriority.Background);
+                return;
+            }
+
             Dispatcher.UIThread.Post(() =>
             {
                 if (WindowState != WindowState.Maximized) return;
@@ -1023,6 +1066,15 @@ public partial class MainWindow : CustomWindow
         {
             EndTitleDrag();
             ToggleMaximize();
+            return;
+        }
+        // Linux：下面这套自定义拖窗依赖 Services/Windows/CursorPosition（user32!GetCursorPos）拿
+        // 屏幕光标位置来算位移；Linux 上拿不到 → TryGet 返回 false → 直接 return，窗口纹丝不动。
+        // 这里交给 Avalonia 的平台实现（X11 走 _NET_WM_MOVERESIZE，KWin 原生处理，
+        // 拖最大化窗口也会自动还原），与其它对话框保持一致。
+        if (OperatingSystem.IsLinux())
+        {
+            BeginMoveDrag(e);
             return;
         }
         // 只是登记「可能要拖」：不还原、不发任何系统标题栏消息，
@@ -1146,6 +1198,17 @@ public partial class MainWindow : CustomWindow
             return;
         }
         CaptureNormalBounds();
+        if (OperatingSystem.IsLinux())
+        {
+            // 交给 KWin 最大化。X11 的 _NET_WORKAREA 在多屏下是"所有输出的合并矩形"，
+            // 而且 KDE 面板的位置（strut）没有体现在里面 —— 自己算工作区只会把窗口铺到
+            // 两块屏上、标题栏被面板盖住（用户报"多屏下最大化遮住顶栏和缩放按键"）。
+            // KWin 的 clientArea() 是最懂面板的那个，让它来。
+            _isMaximized = true;
+            SetSurfaceMaximized(true);
+            WindowState = WindowState.Maximized;
+            return;
+        }
         MaximizeToWorkArea();
     }
 

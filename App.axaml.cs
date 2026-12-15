@@ -146,6 +146,11 @@ public partial class App : Application
             }
             desktop.MainWindow = window;
 
+            // KDE 桌面卡片（plasmoid）靠这个回环接口读设备状态、下发开关；
+            // 只绑 127.0.0.1，Windows/macOS 用不到（那边是 WorkerW/Dock 卡片）。
+            if (OperatingSystem.IsLinux())
+                LocalApi.Start(() => window.DataContext as MainViewModel);
+
             // 托盘图标挂在主窗口句柄上（见 SetupTray）：主窗口一旦真被销毁，图标就被系统一起收走。
             // 所以「主窗口没了」必须等于「应用退出」，不能像默认那样等所有窗口都关掉——
             // 否则独立画面窗还在跑，用户看到的就是没有托盘、也没有主界面的裸进程。
@@ -471,6 +476,11 @@ public partial class App : Application
                 {
                     _trayIcon.LeftClicked += () => ShowMainWindow(main);
                     _trayIcon.RightClicked += () => OpenTrayMenu(main);
+
+                    // Linux：SNI 的右键由桌面环境渲染 NativeMenu，不会回调 RightClicked，
+                    // 所以"退出"只能从菜单项回来。
+                    if (OperatingSystem.IsLinux())
+                        _trayIcon.ExitRequested += main.ExitApplication;
                 }
 
                 // 点「发现新版本」气泡：把主窗口叫出来，用户自己去「设置 → 关于」安装
@@ -618,12 +628,27 @@ public partial class App : Application
         Services.RuntimeDiagnostics.Phase("showmain.show");
         try
         {
+            if (OperatingSystem.IsLinux())
+            {
+                // Linux：收进托盘期间任何残留的透明/隐藏任务栏标记都要清掉，否则会出现
+                // 「窗口已 map 但完全透明」——用户看到的就是任务栏有图标、屏幕上没有实体。
+                var before = $"[showmain/linux] act={main.IsActive} vis={main.IsVisible} op={main.Opacity} task={main.ShowInTaskbar} state={main.WindowState}";
+                Services.DesktopLog.Write(before);
+                main.Opacity = 1;
+                main.ShowInTaskbar = true;
+                main.Show();   // Linux：不管 IsVisible 都发一次 map 请求（Hide 后 Avalonia 的标志可能与合成器不同步）
+                Services.DesktopLog.Write($"[showmain/linux] after-show vis={main.IsVisible} state={main.WindowState}");
+            }
             if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
             if (!main.IsVisible) main.Show();
             Services.RuntimeDiagnostics.Phase("showmain.activate");
             // 已经是前台时不再走一遍 SetForegroundWindow：这一步会把前台权在进程之间交接，
             // 交接过程要等当前前台窗口的线程应答，对方恰好忙的时候就白等。
-            if (!main.IsActive) main.Activate();
+            //
+            // Linux 例外：从托盘 HIDE 再 Show 时，合成器可能仍把这个窗口记成 active，
+            // 守卫会直接跳过 Activate → 窗口 map 出来却压在其它窗口底下，
+            // 表现为「任务栏有图标、屏幕上没有实体」。所以 Linux 上无条件激活一次。
+            if (OperatingSystem.IsLinux() || !main.IsActive) main.Activate();
         }
         finally
         {

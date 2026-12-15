@@ -49,6 +49,9 @@ internal sealed class WindowsTrayIconBackend : ITrayIconBackend
     /// <summary>用户点了气泡本体（不是托盘图标）。</summary>
     public event Action? BalloonClicked;
 
+    /// <summary>Windows 的右键菜单是应用自绘的，这一项用不到。</summary>
+    public event Action? ExitRequested { add { } remove { } }
+
     public WindowsTrayIconBackend(TopLevel owner, string tooltip)
     {
         _owner = owner;

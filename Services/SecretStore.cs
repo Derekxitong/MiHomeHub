@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System;
+using MiHomeHub.Services.Linux;
 using MiHomeHub.Services.MacOS;
 using MiHomeHub.Services.Windows;
 
@@ -33,6 +34,7 @@ internal static class SecretStore
     {
         if (string.IsNullOrEmpty(text)) return false;
         if (OperatingSystem.IsWindows()) return DpapiStore.IsProtected(text);
+        if (OperatingSystem.IsLinux()) return LinuxSecretFile.IsEncrypted(text);
         if (OperatingSystem.IsMacOS())
             return MacSecretFile.IsEncrypted(text) || IsLegacyKeychain(text);
         return false;
@@ -55,6 +57,20 @@ internal static class SecretStore
     public static string? Protect(string plain)
     {
         if (OperatingSystem.IsWindows()) return DpapiStore.Protect(plain);
+        if (OperatingSystem.IsLinux())
+        {
+            // Linux：本机绑定 AES-256-GCM（见 LinuxSecretFile）。
+            // 与 macOS 一样刻意不碰 Secret Service / kwallet：headless 或换 keyring 实现时会退化成
+            // 「每次启动重新扫码」，甚至卡在 D-Bus 上。
+            try
+            {
+                return plain is null ? null : LinuxSecretFile.TryProtect(plain);
+            }
+            catch
+            {
+                return null;
+            }
+        }
         if (!OperatingSystem.IsMacOS()) return null;
         if (plain is null) return null;
         try
@@ -72,6 +88,17 @@ internal static class SecretStore
     {
         if (string.IsNullOrEmpty(text)) return null;
         if (OperatingSystem.IsWindows()) return DpapiStore.Unprotect(text);
+        if (OperatingSystem.IsLinux())
+        {
+            try
+            {
+                return LinuxSecretFile.TryUnprotect(text);
+            }
+            catch
+            {
+                return null;
+            }
+        }
         if (!OperatingSystem.IsMacOS()) return null;
         if (IsLegacyKeychain(text)) return null;   // 不再访问钥匙串
         try

@@ -49,6 +49,9 @@ internal sealed class MacOsTrayIcon : ITrayIconBackend
     /// <summary>macOS 通知被点击：由 NSUserNotificationCenter 的 delegate 回调。</summary>
     public event Action? BalloonClicked;
 
+    /// <summary>macOS 的菜单栏图标直接弹组件中心，这一项用不到。</summary>
+    public event Action? ExitRequested { add { } remove { } }
+
     public MacOsTrayIcon(string tooltip)
     {
         var bar = Send(objc_getClass("NSStatusBar"), sel_registerName("systemStatusBar"));

@@ -111,6 +111,11 @@ public partial class MainWindow
     /// <summary>收起后先留着内容，过 <see cref="ContentKeepAlive"/> 再拆；期间唤回不走重建。</summary>
     private void ScheduleContentRelease()
     {
+        // Linux：不拆主界面控件树。Windows 上收起 2.5 秒就拆，是为了尽快把工作集还回去；
+        // 但代价是「收起后再唤回」得重建整套界面 —— 实测 content tree built ≈ 830ms、
+        // 用户感知 1~2 秒，而 Linux 下从托盘图标 / 任务栏唤回是高频动作，这笔交换不划算。
+        // 保留控件树只多占几十 MB 托管内存，Linux 页回收也不像 Windows 工作集那样敏感。
+        if (OperatingSystem.IsLinux()) return;
         if (_memoryTrimmersClosed || _contentReleaseTimer is not null) return;
         _contentReleaseTimer = new DispatcherTimer { Interval = ContentKeepAlive };
         _contentReleaseTimer.Tick += (_, _) =>

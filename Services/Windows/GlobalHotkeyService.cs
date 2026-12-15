@@ -86,7 +86,13 @@ internal static class GlobalHotkeyService
     public static bool EnsureCaptureReady() => Backend.EnsureCaptureReady();
 
     private static IHotkeyBackend CreateBackend()
-        => OperatingSystem.IsMacOS() ? new MacOsHotkeyService() : new WindowsHotkeyBackend();
+    {
+        if (OperatingSystem.IsMacOS()) return new MacOsHotkeyService();
+        // Linux：KDE 的 KGlobalAccel（D-Bus）。XWayland 下 XGrabKey 抓不到全局键，
+        // portal 又要求 app id（只有从 .desktop 启动才有），见 LinuxHotkeyBackend 的注释。
+        if (OperatingSystem.IsLinux()) return new Linux.LinuxHotkeyBackend();
+        return new WindowsHotkeyBackend();
+    }
 }
 
 /// <summary>

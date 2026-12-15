@@ -363,6 +363,27 @@
                                                   SelectedValue="{Binding CameraViewScope, Mode=TwoWay}" />
                             </Grid>
 
+                            <!-- 画面源：go2rtc 的 API 地址，留空就是本机 1984；也可以指到常开的 NAS -->
+                            <Grid ColumnDefinitions="Auto,*"
+                                  ToolTip.Tip="go2rtc 的 API 地址。留空 = 本机 http://127.0.0.1:1984；填家里常开设备（NAS）的地址，让多台机器共用一路画面源">
+                                <Border Classes="SetIc" Background="{DynamicResource PurpleSoftBrush}">
+                                    <Viewbox HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Panel Width="24" Height="24">
+                                            <Path Stroke="{DynamicResource PurpleBrush}" Data="{StaticResource GeoCamera}" />
+                                        </Panel>
+                                    </Viewbox>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="12,0" Spacing="7" VerticalAlignment="Center">
+                                    <TextBlock Text="画面源地址" FontSize="13.5" FontWeight="Normal"
+                                               Foreground="{DynamicResource TextBrush}" />
+                                    <TextBox Text="{Binding Go2rtcBase, Mode=TwoWay}"
+                                             Watermark="留空用本机 http://127.0.0.1:1984，或填 http://192.168.1.10:1984"
+                                             Height="30" FontSize="12.5" />
+                                    <TextBlock Text="留空 = 本机 1984 端口；填 NAS 那台常开设备的地址，就复用它上面已经配好的摄像头流（流名按设备的 did 对应）"
+                                               Classes="Hint Sub" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
+
                             <Grid ColumnDefinitions="Auto,*,Auto">
                                 <Border Classes="SetIc" Background="{DynamicResource BlueSoftBrush}">
                                     <Viewbox HorizontalAlignment="Center" VerticalAlignment="Center">

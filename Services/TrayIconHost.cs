@@ -4,6 +4,7 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
+using MiHomeHub.Services.Linux;
 using MiHomeHub.Services.MacOS;
 
 namespace MiHomeHub.Services;
@@ -14,6 +15,9 @@ internal interface ITrayIconBackend : IDisposable
     event Action? LeftClicked;
     event Action? RightClicked;
     event Action? BalloonClicked;
+
+    /// <summary>托盘菜单里的"退出"（Linux 的菜单由桌面环境渲染，只能这样回传意图）。</summary>
+    event Action? ExitRequested;
     void Notify(string title, string text);
     PixelRect? IconRect();
 }
@@ -52,6 +56,9 @@ public sealed class TrayIconHost : IDisposable
     /// <summary>用户点了气泡本体（仅 Windows）。</summary>
     public event Action? BalloonClicked;
 
+    /// <summary>托盘菜单里点了"退出"（Linux：菜单由桌面环境渲染）。</summary>
+    public event Action? ExitRequested;
+
     /// <summary>
     /// 创建托盘图标。构造函数里先分派平台再干活：
     /// Windows 走 Shell_NotifyIcon，macOS 走 NSStatusItem + 点击 action。
@@ -70,6 +77,11 @@ public sealed class TrayIconHost : IDisposable
             {
                 backend = new MacOsTrayIcon(tooltip);
             }
+            else if (OperatingSystem.IsLinux())
+            {
+                // Linux：Avalonia TrayIcon → StatusNotifierItem（KDE 原生、GNOME 需 AppIndicator 扩展）
+                backend = new LinuxTrayIconBackend(tooltip);
+            }
         }
         catch (Exception ex)
         {
@@ -85,6 +97,7 @@ public sealed class TrayIconHost : IDisposable
         backend.LeftClicked += () => LeftClicked?.Invoke();
         backend.RightClicked += () => RightClicked?.Invoke();
         backend.BalloonClicked += () => BalloonClicked?.Invoke();
+        backend.ExitRequested += () => ExitRequested?.Invoke();
     }
 
     /// <summary>
