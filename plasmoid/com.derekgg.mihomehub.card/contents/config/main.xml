@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+    <kcfgfile name=""/>
+    <group name="General">
+        <!-- 这张卡片显示什么：device = 设备网格 / ac = 空调 / scenes = 场景 -->
+        <entry name="panelType" type="String">
+            <default>device</default>
+        </entry>
+        <entry name="deviceDids" type="StringList">
+            <default></default>
+        </entry>
+        <entry name="deviceDid" type="String">
+            <default></default>
+        </entry>
+        <entry name="columns" type="Int">
+            <default>0</default>
+        </entry>
+    </group>
+</kcfg>

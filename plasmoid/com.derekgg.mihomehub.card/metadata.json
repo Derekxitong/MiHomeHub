@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Id": "com.derekgg.mihomehub.card",
+        "Name": "MiHome device card",
+        "Name[zh_CN]": "米家设备卡",
+        "Description": "Show one Mijia device and toggle it; data from MiHomeHub local API",
+        "Description[zh_CN]": "显示米家里的一台设备并点击开关；数据来自 MiHomeHub 的本机接口",
+        "Icon": "applications-all",
+        "Category": "Utilities",
+        "Version": "1.0",
+        "License": "GPL-3.0",
+        "Authors": [{ "Name": "Derek" }]
+    },
+    "X-Plasma-API": "declarativeappletscript",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-MainScript": "ui/main.qml"
+}
