@@ -784,8 +784,12 @@
                                            Foreground="{DynamicResource AmberBrush}" />
                                 <TextBlock Classes="TrendUnit" Text="%" />
                             </StackPanel>
-                            <!-- 一列宽放不下 BMI + 近30天范围了（体脂率并排显示后），挪进详情页/提示 -->
-                            <Button Grid.Column="5" Classes="TrendDetailBtn" Content="查看详情"
+                            <!-- BMI 悬停才浮现（平时 opacity 0 不占视线，但占位固定，浮出不让行跳动） -->
+                            <TextBlock Grid.Column="3" Classes="TrendNote TrendHoverNote"
+                                       Text="{Binding ScaleTrendMeta}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                       Margin="0,0,8,3" IsVisible="{Binding ShowScaleChart}" />
+                            <Button Grid.Column="5" Classes="TrendDetailBtn" Content="详情"
                                     IsVisible="{Binding HasScaleData}"
                                     Command="{Binding OpenScaleDetailCommand}"
                                     ToolTip.Tip="看这次称重的身体成分（体脂率、BMI 等），也能往前翻之前几天" />

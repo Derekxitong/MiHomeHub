@@ -891,6 +891,18 @@
             <Setter Property="BorderBrush" Value="{DynamicResource TrendScaleBrush}" />
             <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
         </Style>
+        <!-- 指针压到卡片才浮现的小字（例如体重卡的 BMI）：平时完全收起，不占视线 -->
+        <Style Selector="TextBlock.TrendHoverNote">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border.TrendCard:pointerover TextBlock.TrendHoverNote, Border.TrendCard.pick-open TextBlock.TrendHoverNote">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
         <!-- 用电卡标题旁的倍率入口：和「查看详情」同一套——平时完全收起，指针压到卡片才浮现，
              不常显、不抢读数；点开就是「电量统计」弹窗。外形照着卡角的数据来源下拉（24 高小胶囊、
              同款底与细边），宽度随内容走，地方够写「电量倍率」，挤了只留「倍率」两个字
