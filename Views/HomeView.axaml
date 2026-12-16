@@ -767,8 +767,8 @@
                             </StackPanel>
                             </Panel>
                         </Grid>
-                        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*" Margin="0,6,0,0">
-                            <Button Classes="TrendValueBtn"
+                        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="0,6,0,0">
+                            <Button Grid.Column="0" Classes="TrendValueBtn"
                                     Command="{Binding OpenScaleDetailCommand}"
                                     ToolTip.Tip="查看这次称重的身体成分">
                                 <TextBlock Classes="TrendValue" ctl:NumberTween.Enabled="True"
@@ -776,26 +776,29 @@
                                            Foreground="{DynamicResource TrendScaleBrush}" />
                             </Button>
                             <TextBlock Grid.Column="1" Classes="TrendUnit" Text="kg" />
-                            <StackPanel Grid.Column="2" Orientation="Horizontal"
-                                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                        Spacing="10" Margin="0,0,0,4">
-                                <StackPanel Spacing="2" VerticalAlignment="Bottom">
-                                    <TextBlock Classes="TrendNote" Text="{Binding ScaleTrendMeta}" Margin="0" />
-                                    <TextBlock Classes="TrendFoot" Text="{Binding ScaleTrendRange}"
-                                               HorizontalAlignment="Right"
-                                               IsVisible="{Binding ShowScaleChart}" />
-                                </StackPanel>
-                                <Button Classes="TrendDetailBtn" Content="查看详情"
-                                        IsVisible="{Binding HasScaleData}"
-                                        Command="{Binding OpenScaleDetailCommand}"
-                                        ToolTip.Tip="看这次称重的身体成分，也能往前翻之前几天" />
+                            <!-- 体脂率和体重并排常显：琥珀色对应图里那条体脂率线 -->
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2"
+                                        VerticalAlignment="Bottom" Margin="12,0,0,5"
+                                        IsVisible="{Binding HasScaleBodyFat}">
+                                <TextBlock Text="体脂" FontSize="10"
+                                           Foreground="{DynamicResource Text3Brush}"
+                                           VerticalAlignment="Bottom" Margin="0,0,2,1" />
+                                <TextBlock Text="{Binding ScaleBodyFatValue}" FontSize="14"
+                                           FontWeight="SemiBold" VerticalAlignment="Bottom"
+                                           Foreground="{DynamicResource AmberBrush}" />
+                                <TextBlock Text="%" FontSize="10"
+                                           Foreground="{DynamicResource Text3Brush}"
+                                           VerticalAlignment="Bottom" Margin="0,0,0,1" />
                             </StackPanel>
+                            <!-- 一列宽放不下 BMI + 近30天范围了（体脂率并排显示后），挪进详情页/提示 -->
+                            <Button Grid.Column="5" Classes="TrendDetailBtn" Content="查看详情"
+                                    IsVisible="{Binding HasScaleData}"
+                                    Command="{Binding OpenScaleDetailCommand}"
+                                    ToolTip.Tip="看这次称重的身体成分（体脂率、BMI 等），也能往前翻之前几天" />
                         </Grid>
                         <Panel Grid.Row="2" MinHeight="48" Margin="0,8,0,0">
                             <ctl:TrendChart Values="{Binding ScaleTrendSeries}"
                                             DotsLine="True"
-                                            SplitSecondRegion="True"
-                                            SecondLabel="{Binding ScaleBodyFatLabel}"
                                             SecondValues="{Binding ScaleBodyFatSeries}"
                                             SecondStroke="{DynamicResource AmberBrush}"
                                             Lows="{Binding ScaleTrendLows}"

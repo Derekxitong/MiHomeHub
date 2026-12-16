@@ -56,6 +56,9 @@ public partial class MainViewModel
 
     /// <summary>图表里第二序列的常显标注，如「体脂 18.2%」。</summary>
     [ObservableProperty] private string _scaleBodyFatLabel = "";
+
+    /// <summary>读数行里并排显示的体脂率数字（如 "18.2"），无成分时为 ""。</summary>
+    [ObservableProperty] private string _scaleBodyFatValue = "";
     [ObservableProperty] private IReadOnlyList<string> _scaleTrendLabels = Array.Empty<string>();
 
     /// <summary>点阵每一格的下沿 / 上沿：一格横轴压了多次称重时，画出这一段的波动范围。</summary>
@@ -240,6 +243,7 @@ public partial class MainViewModel
                 ScaleBodyFatSeries = Array.Empty<double>();
                 HasScaleBodyFat = false;
                 ScaleBodyFatLabel = "";
+                ScaleBodyFatValue = "";
                 ScaleTrendLabels = Array.Empty<string>();
                 ScaleTrendLows = Array.Empty<double>();
                 ScaleTrendHighs = Array.Empty<double>();
@@ -256,10 +260,9 @@ public partial class MainViewModel
             var latest = records[^1];
             ScaleTrendValue = $"{latest.WeightKg:0.0}";
             ScaleBodyFatLabel = latest.HasComposition ? $"体脂 {latest.BodyFatPercent:0.0}%" : "";
+            ScaleBodyFatValue = latest.HasComposition ? $"{latest.BodyFatPercent:0.0}" : "";
             ScaleTrendNote = TimeText(latest.Time);
-            ScaleTrendMeta = latest.HasComposition
-                ? $"体脂 {latest.BodyFatPercent:0.0}% · BMI {latest.Bmi:0.0}"
-                : (latest.Bmi > 0 ? $"仅体重 · BMI {latest.Bmi:0.0}" : "仅体重");
+            ScaleTrendMeta = latest.Bmi > 0 ? $"BMI {latest.Bmi:0.0}" : "仅体重";
 
             // 最近这次带身体成分就挂一枚常显小标：成分只在悬停才看的说明里太容易被漏掉
             HasScaleComposition = latest.CompositionCount > 0;
