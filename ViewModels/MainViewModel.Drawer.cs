@@ -2950,6 +2950,29 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 给本机 API（KDE 桌面卡片）用：按 did 设置灯光亮度。
+    /// 夹到设备自己的量程后走同一条防抖提交，和设备卡片里拖滑条完全等价。
+    /// </summary>
+    public bool SetLightBrightnessByDid(string did, int value)
+    {
+        var device = Devices.FirstOrDefault(d => string.Equals(d.Did, did, StringComparison.Ordinal));
+        if (device is null || !device.IsLightLike || !device.IsOnline) return false;
+        device.Brightness = Math.Clamp(value, (int)device.BrightnessMin, (int)device.BrightnessMax);
+        ScheduleLightCommit(device, nameof(MijiaDevice.Brightness));
+        return true;
+    }
+
+    /// <summary>同上，色温。</summary>
+    public bool SetLightColorTempByDid(string did, int value)
+    {
+        var device = Devices.FirstOrDefault(d => string.Equals(d.Did, did, StringComparison.Ordinal));
+        if (device is null || !device.IsLightLike || !device.IsOnline) return false;
+        device.ColorTemp = value;
+        ScheduleLightCommit(device, nameof(MijiaDevice.ColorTemp));
+        return true;
+    }
+
     /// <summary>拖动结束后停 600ms 再提交一次亮度/色温，避免连发请求。</summary>
     private void ScheduleLightCommit(MijiaDevice device, string? changed)
     {

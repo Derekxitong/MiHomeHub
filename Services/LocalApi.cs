@@ -240,6 +240,68 @@ public static class LocalApi
             return;
         }
 
+        // ── 媒体面板 ──
+        if (request.HttpMethod == "GET" && path == "/media")
+        {
+            var json = await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                var vm = vmAccessor();
+                if (vm is null) return "{}";
+                var track = vm.MediaTrack;
+                return JsonSerializer.Serialize(new
+                {
+                    title = track.Title ?? "",
+                    subtitle = track.Subtitle ?? "",
+                    isPlaying = vm.MediaIsPlaying,
+                }, JsonOptions);
+            });
+            await WriteAsync(response, 200, json);
+            return;
+        }
+
+        if (request.HttpMethod == "POST" && path.StartsWith("/media/", StringComparison.Ordinal))
+        {
+            var mediaAction = path.Substring("/media/".Length);
+            var ok = await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                var vm = vmAccessor();
+                if (vm is null) return false;
+                switch (mediaAction)
+                {
+                    case "toggle":
+                        vm.MediaTogglePlayCommand.Execute(null);
+                        return true;
+                    case "next":
+                        vm.MediaNextCommand.Execute(null);
+                        return true;
+                    case "prev":
+                        vm.MediaPreviousCommand.Execute(null);
+                        return true;
+                    default:
+                        return false;
+                }
+            });
+            await WriteAsync(response, ok ? 200 : 400,
+                ok ? "{\"ok\":true,\"pending\":true}" : "{\"error\":\"bad media action\"}");
+            return;
+        }
+
+        // 灯光：亮度 / 色温（值范围由设备自己的 LightSchema 决定，应用侧会夹紧）
+        var lightMatch = System.Text.RegularExpressions.Regex.Match(path, "^/device/([^/]+)/(brightness|colortemp)$");
+        if (request.HttpMethod == "POST" && lightMatch.Success &&
+            int.TryParse(request.QueryString["value"], out var lightValue))
+        {
+            var lightDid = Uri.UnescapeDataString(lightMatch.Groups[1].Value);
+            var isBrightness = lightMatch.Groups[2].Value == "brightness";
+            var ok = await Dispatcher.UIThread.InvokeAsync(() =>
+                isBrightness
+                    ? vmAccessor()?.SetLightBrightnessByDid(lightDid, lightValue) == true
+                    : vmAccessor()?.SetLightColorTempByDid(lightDid, lightValue) == true);
+            await WriteAsync(response, ok ? 200 : 404,
+                ok ? "{\"ok\":true,\"pending\":true}" : "{\"error\":\"light not found or offline\"}");
+            return;
+        }
+
         const string prefix = "/device/";
         const string suffix = "/toggle";
         if (request.HttpMethod == "POST" && path.StartsWith(prefix, StringComparison.Ordinal) &&
@@ -288,7 +350,9 @@ public static class LocalApi
         device.Model,
         device.RoomName,
         device.IsOnline,
-        device.IsOn);
+        device.IsOn,
+        device.Brightness,
+        device.ColorTemp);
 
     private static async Task WriteAsync(HttpListenerResponse response, int status, string body)
     {
@@ -307,5 +371,7 @@ public static class LocalApi
         string model,
         string roomName,
         bool isOnline,
-        bool isOn);
+        bool isOn,
+        int brightness,
+        int colorTemp);
 }
