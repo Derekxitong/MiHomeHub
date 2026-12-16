@@ -32,18 +32,6 @@
         <Style Selector="Border.TrendCard ctl|OptionPicker.TrendPick TextBlock.Cur">
             <Setter Property="Foreground" Value="{DynamicResource Text3Brush}" />
         </Style>
-        <!-- 体重卡：悬停时标题标签淡出，两个下拉（范围 / 成员）浮到同一位置，避免叠字 -->
-        <Style Selector="Border.TrendCard StackPanel.TrendHeadLabels">
-            <Setter Property="Transitions">
-                <Transitions>
-                    <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="CubicEaseOut" />
-                </Transitions>
-            </Setter>
-        </Style>
-        <Style Selector="Border.TrendCard:pointerover StackPanel.TrendHeadLabels, Border.TrendCard.pick-open StackPanel.TrendHeadLabels">
-            <Setter Property="Opacity" Value="0" />
-        </Style>
-
         <!-- 空气小卡的来源下拉同款：平时藏起来，悬停才淡入；它盖在右上角的档位胶囊上，
              两者叠在同一个位置交叉淡入淡出，浮出/退场都不带着读数行重排 -->
         <Style Selector="Border.AirCard ctl|OptionPicker.TrendPick">
@@ -747,20 +735,13 @@
                                 </Panel>
                             </Viewbox>
                             <Panel Grid.Column="1" Margin="6,0,0,0">
-                            <StackPanel Classes="TrendHeadLabels" Orientation="Horizontal" Spacing="6"
+                            <StackPanel Orientation="Horizontal" Spacing="6"
                                         HorizontalAlignment="Left" VerticalAlignment="Center">
                                 <TextBlock Classes="TrendLab" Text="体重" />
                                 <Border Classes="TrendChip" IsVisible="{Binding HasScaleDelta}">
                                     <TextBlock Text="{Binding ScaleTrendDelta}" FontSize="10"
                                                Foreground="{DynamicResource Text3Brush}" />
                                 </Border>
-                                <!-- 带身体成分的那次常显这枚小标：成分不是天天都有，标出来才知道哪次能看详情 -->
-                                <Button Classes="TrendChipBtn" IsVisible="{Binding HasScaleComposition}"
-                                        Command="{Binding OpenScaleDetailCommand}"
-                                        ToolTip.Tip="这次称重测到了身体成分，点开看全部指标">
-                                    <TextBlock Text="{Binding ScaleCompositionChip}" FontSize="10"
-                                               Foreground="{DynamicResource TrendScaleBrush}" />
-                                </Button>
                                 <Button Classes="TrendPreviewTag" IsVisible="{Binding IsScalePreview}"
                                         Command="{Binding OpenTrendPreviewNoticeCommand}" CommandParameter="scale"
                                         ToolTip.Tip="预览数据 · 接入设备后自动显示真实读数，点击查看说明">
@@ -772,13 +753,13 @@
                             <StackPanel Orientation="Horizontal" Spacing="4"
                                         HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <ctl:OptionPicker Classes="TrendPick" Compact="True" Pill="True" ShowMeta="False"
-                                                  MaxWidth="72" VerticalAlignment="Center"
+                                                  MaxWidth="64" VerticalAlignment="Center"
                                                   IsVisible="{Binding CanPickScaleRange}"
                                                   Options="{Binding ScaleRangeOptions}"
                                                   SelectedValue="{Binding SelectedScaleRange, Mode=TwoWay}"
                                                   ToolTip.Tip="看近 30 天 / 90 天 / 半年 / 1 年的体重曲线" />
                                 <ctl:OptionPicker Classes="TrendPick" Compact="True" Pill="True" ShowMeta="False"
-                                                  MaxWidth="96" VerticalAlignment="Center"
+                                                  MaxWidth="84" VerticalAlignment="Center"
                                                   IsVisible="{Binding CanPickScaleMember}"
                                                   Options="{Binding ScaleSources}"
                                                   SelectedValue="{Binding SelectedScaleMember, Mode=TwoWay}"
@@ -786,7 +767,7 @@
                             </StackPanel>
                             </Panel>
                         </Grid>
-                        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*" Margin="0,6,0,0">
+                        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*" Margin="0,6,0,0">
                             <Button Classes="TrendValueBtn"
                                     Command="{Binding OpenScaleDetailCommand}"
                                     ToolTip.Tip="查看这次称重的身体成分">
@@ -795,7 +776,16 @@
                                            Foreground="{DynamicResource TrendScaleBrush}" />
                             </Button>
                             <TextBlock Grid.Column="1" Classes="TrendUnit" Text="kg" />
-                            <StackPanel Grid.Column="2" Orientation="Horizontal"
+                            <!-- 带身体成分的那次常显这枚小标：成分不是天天都有，标出来才知道哪次能看详情。
+                                 从标题行挪到读数行，标题行只留「体重 / 较上次」，给悬停时浮出的下拉让出位置 -->
+                            <Button Grid.Column="2" Classes="TrendChipBtn" IsVisible="{Binding HasScaleComposition}"
+                                    Margin="8,0,0,0" VerticalAlignment="Center"
+                                    Command="{Binding OpenScaleDetailCommand}"
+                                    ToolTip.Tip="这次称重测到了身体成分，点开看全部指标">
+                                <TextBlock Text="{Binding ScaleCompositionChip}" FontSize="10"
+                                           Foreground="{DynamicResource TrendScaleBrush}" />
+                            </Button>
+                            <StackPanel Grid.Column="3" Orientation="Horizontal"
                                         HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                         Spacing="10" Margin="0,0,0,4">
                                 <StackPanel Spacing="2" VerticalAlignment="Bottom">
