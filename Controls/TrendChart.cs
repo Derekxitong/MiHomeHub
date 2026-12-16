@@ -79,6 +79,14 @@ public class TrendChart : Control, ICustomHitTest
     public static readonly StyledProperty<IBrush?> StrokeProperty =
         AvaloniaProperty.Register<TrendChart, IBrush?>(nameof(Stroke));
 
+    /// <summary>第二条曲线（如体重卡上的体脂率）：各自按自己的值域归一化，叠在同一绘图区。</summary>
+    public static readonly StyledProperty<IReadOnlyList<double>?> SecondValuesProperty =
+        AvaloniaProperty.Register<TrendChart, IReadOnlyList<double>?>(nameof(SecondValues));
+
+    /// <summary>第二条曲线的颜色；为空不画。</summary>
+    public static readonly StyledProperty<IBrush?> SecondStrokeProperty =
+        AvaloniaProperty.Register<TrendChart, IBrush?>(nameof(SecondStroke));
+
     /// <summary>曲线下方的渐隐填充；为空则只画线。</summary>
     public static readonly StyledProperty<IBrush?> FillProperty =
         AvaloniaProperty.Register<TrendChart, IBrush?>(nameof(Fill));
@@ -174,7 +182,7 @@ public class TrendChart : Control, ICustomHitTest
             IsBarsProperty, HighlightIndexProperty, ShowEndDotProperty, ThicknessProperty,
             UnitTextProperty, TimeStepMinutesProperty, XLabelsProperty, TipBackgroundProperty, TipForegroundProperty,
             IsDailyBarsProperty, IsDotsProperty, ShowBandProperty, ShowMeanLineProperty, BaselineProperty,
-            LowsProperty, HighsProperty, MarkedIndicesProperty);
+            LowsProperty, HighsProperty, MarkedIndicesProperty, SecondValuesProperty, SecondStrokeProperty);
     }
 
     /// <summary>序列换新时开一段过渡；卡片里后长出来的图也淡入，不整块突然亮起。</summary>
@@ -228,6 +236,18 @@ public class TrendChart : Control, ICustomHitTest
     {
         get => GetValue(StrokeProperty);
         set => SetValue(StrokeProperty, value);
+    }
+
+    public IReadOnlyList<double>? SecondValues
+    {
+        get => GetValue(SecondValuesProperty);
+        set => SetValue(SecondValuesProperty, value);
+    }
+
+    public IBrush? SecondStroke
+    {
+        get => GetValue(SecondStrokeProperty);
+        set => SetValue(SecondStrokeProperty, value);
     }
 
     public IBrush? Fill
@@ -358,6 +378,13 @@ public class TrendChart : Control, ICustomHitTest
         if (IsDots) DrawDots(context, values, stroke, width, height);
         else if (IsBars) DrawBars(context, values, stroke, width, height);
         else DrawCurve(context, values, stroke, width, height);
+
+        // 第二条曲线：不参与 band/mean/hover，只叠一条线（各自 Range() 归一化）
+        if (SecondValues is { Count: > 1 } second && SecondStroke is { } secondStroke)
+        {
+            if (IsDots) DrawDots(context, second, secondStroke, width, height);
+            else if (!IsBars) DrawCurve(context, second, secondStroke, width, height);
+        }
 
         if (_hoverIndex >= 0) DrawHover(context, values, stroke, width, height);
     }

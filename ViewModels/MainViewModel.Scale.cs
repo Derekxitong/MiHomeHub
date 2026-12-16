@@ -47,6 +47,12 @@ public partial class MainViewModel
     [ObservableProperty] private string _scaleTrendDelta = "";
     [ObservableProperty] private bool _hasScaleDelta;
     [ObservableProperty] private IReadOnlyList<double> _scaleTrendSeries = Array.Empty<double>();
+
+    /// <summary>体脂率曲线（与体重共用同一个横轴分桶，没有成分的格子是 NaN）。</summary>
+    [ObservableProperty] private IReadOnlyList<double> _scaleBodyFatSeries = Array.Empty<double>();
+
+    /// <summary>有没有至少一个体脂率采样（决定要不要显示第二条线和图例）。</summary>
+    [ObservableProperty] private bool _hasScaleBodyFat;
     [ObservableProperty] private IReadOnlyList<string> _scaleTrendLabels = Array.Empty<string>();
 
     /// <summary>点阵每一格的下沿 / 上沿：一格横轴压了多次称重时，画出这一段的波动范围。</summary>
@@ -228,6 +234,8 @@ public partial class MainViewModel
                 ScaleTrendDelta = "";
                 HasScaleDelta = false;
                 ScaleTrendSeries = Array.Empty<double>();
+                ScaleBodyFatSeries = Array.Empty<double>();
+                HasScaleBodyFat = false;
                 ScaleTrendLabels = Array.Empty<string>();
                 ScaleTrendLows = Array.Empty<double>();
                 ScaleTrendHighs = Array.Empty<double>();
@@ -278,7 +286,9 @@ public partial class MainViewModel
                     window = new ScaleWindow(first, last, (last - first).Days + 1);
             }
 
-            ScaleTrendSeries = ScaleBuckets(inWindow, window, out var lows, out var highs, out var labels, out var marked);
+            ScaleTrendSeries = ScaleBuckets(inWindow, window, out var lows, out var highs, out var bodyFat, out var labels, out var marked);
+            ScaleBodyFatSeries = bodyFat;
+            HasScaleBodyFat = bodyFat.Any(v => !double.IsNaN(v));
             ScaleTrendLows = lows;
             ScaleTrendHighs = highs;
             ScaleTrendLabels = labels;
@@ -362,7 +372,7 @@ public partial class MainViewModel
     /// 均值做点、区间最低到最高做短竖线。
     /// </summary>
     private static double[] ScaleBuckets(IReadOnlyList<ScaleRecord> daily, ScaleWindow window,
-        out double[] lows, out double[] highs, out string[] labels, out int[] marked)
+        out double[] lows, out double[] highs, out double[] bodyFat, out string[] labels, out int[] marked)
     {
         var span = Math.Max(1, window.Span);
 
@@ -392,6 +402,8 @@ public partial class MainViewModel
         Array.Fill(averages, double.NaN);
         Array.Fill(lows, double.NaN);
         Array.Fill(highs, double.NaN);
+        bodyFat = new double[count];
+        Array.Fill(bodyFat, double.NaN);
 
         var thisYear = DateTime.Now.Year;
         string DayText(DateTime d) => d.Year == thisYear ? d.ToString("M/d") : d.ToString("yyyy/M/d");
@@ -419,15 +431,23 @@ public partial class MainViewModel
             var sum = 0.0;
             var lo = double.MaxValue;
             var hi = double.MinValue;
+            var fatSum = 0.0;
+            var fatCount = 0;
             foreach (var r in slot)
             {
                 sum += r.WeightKg;
                 if (r.WeightKg < lo) lo = r.WeightKg;
                 if (r.WeightKg > hi) hi = r.WeightKg;
+                if (r.BodyFatPercent > 0)
+                {
+                    fatSum += r.BodyFatPercent;
+                    fatCount++;
+                }
             }
             averages[i] = sum / slot.Count;
             lows[i] = lo;
             highs[i] = hi;
+            if (fatCount > 0) bodyFat[i] = fatSum / fatCount;
         }
 
         marked = marks.ToArray();

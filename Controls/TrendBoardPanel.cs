@@ -31,9 +31,17 @@ public sealed class TrendBoardPanel : TrendCardPanel
 
     public static void SetSmallCard(Control element, bool value) => element.SetValue(SmallCardProperty, value);
 
+    /// <summary>这张卡占两列宽（体重卡：两条曲线 + 更多读数，一列装不下）。</summary>
+    public static readonly AttachedProperty<bool> WideCardProperty =
+        AvaloniaProperty.RegisterAttached<TrendBoardPanel, Control, bool>("WideCard");
+
+    public static bool GetWideCard(Control element) => element.GetValue(WideCardProperty);
+
+    public static void SetWideCard(Control element, bool value) => element.SetValue(WideCardProperty, value);
+
     static TrendBoardPanel()
     {
-        AffectsMeasure<TrendBoardPanel>(SmallCardProperty);
+        AffectsMeasure<TrendBoardPanel>(SmallCardProperty, WideCardProperty);
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -44,6 +52,7 @@ public sealed class TrendBoardPanel : TrendCardPanel
         var cells = BuildCells(items);
         var layout = BuildLayout(availableSize.Width, cells);
         var cellHeight = MeasureCellHeight(items, cells, layout.SlotWidth);
+        var measureSpacing = Math.Max(0, Spacing);
 
         foreach (var row in layout.Rows)
         {
@@ -51,7 +60,7 @@ public sealed class TrendBoardPanel : TrendCardPanel
             {
                 var size = cell.Small
                     ? new Size(layout.SlotWidth / 2, cellHeight / 2)
-                    : new Size(layout.SlotWidth, cellHeight);
+                    : new Size(layout.SlotWidth * cell.Span + measureSpacing * (cell.Span - 1), cellHeight);
                 foreach (var index in cell.Items)
                     items[index].Measure(size);
             }
@@ -99,8 +108,9 @@ public sealed class TrendBoardPanel : TrendCardPanel
             {
                 if (!cell.Small)
                 {
-                    items[cell.Items[0]].Arrange(new Rect(x, y, layout.SlotWidth, cellHeight));
-                    x += layout.SlotWidth + spacing;
+                    var spanWidth = layout.SlotWidth * cell.Span + spacing * (cell.Span - 1);
+                    items[cell.Items[0]].Arrange(new Rect(x, y, spanWidth, cellHeight));
+                    x += spanWidth + spacing;
                     continue;
                 }
 
@@ -135,7 +145,7 @@ public sealed class TrendBoardPanel : TrendCardPanel
         {
             if (!GetSmallCard(items[i]))
             {
-                var single = new Cell(false);
+                var single = new Cell(false) { Span = GetWideCard(items[i]) ? 2 : 1 };
                 single.Items.Add(i);
                 cells.Add(single);
                 i++;
@@ -161,11 +171,13 @@ public sealed class TrendBoardPanel : TrendCardPanel
     private double MeasureCellHeight(IReadOnlyList<Control> items, List<Cell> cells, double slotWidth)
     {
         var height = 0d;
+        var spacing = Math.Max(0, Spacing);
         foreach (var cell in cells)
         {
             if (cell.Small) continue;
             var child = items[cell.Items[0]];
-            child.Measure(new Size(slotWidth, double.PositiveInfinity));
+            var cellWidth = slotWidth * cell.Span + spacing * (cell.Span - 1);
+            child.Measure(new Size(cellWidth, double.PositiveInfinity));
             height = Math.Max(height, child.DesiredSize.Height);
         }
 
@@ -203,6 +215,12 @@ public sealed class TrendBoardPanel : TrendCardPanel
             slotWidth = (availableWidth - spacing * (columns - 1)) / columns;
             if (MaxItemWidth > 0 && slotWidth > MaxItemWidth) slotWidth = MaxItemWidth;
             slotWidth = Math.Max(1, slotWidth);
+        }
+
+        // 窗口太窄（列数不够）时宽卡退回一列，别把行撑破
+        foreach (var cell in cells)
+        {
+            if (!cell.Small && cell.Span > columns) cell.Span = columns;
         }
 
         // 行内按列宽为单位紧密排：大卡算 1 列，两张以内的小卡算半列；装不下就换行。
@@ -258,10 +276,13 @@ public sealed class TrendBoardPanel : TrendCardPanel
 
         public bool Small { get; }
 
+        /// <summary>大卡占几列：默认 1，宽卡 2（列数不够时 BuildLayout 会收回 1）。</summary>
+        public int Span { get; set; } = 1;
+
         public List<int> Items { get; } = new(4);
 
-        /// <summary>占几列宽：大卡 1 列；两张及以内的小卡 0.5 列，三到四张 1 列。</summary>
-        public double Units => !Small ? 1 : Items.Count <= 2 ? 0.5 : 1;
+        /// <summary>占几列宽：大卡按 Span；两张及以内的小卡 0.5 列，三到四张 1 列。</summary>
+        public double Units => !Small ? Span : Items.Count <= 2 ? 0.5 : 1;
 
         /// <summary>这一格里横向能并排几枚小卡：半个列宽一枚，一整列两枚。</summary>
         public int CardColumns => Math.Max(1, (int)Math.Round(Units * 2));
