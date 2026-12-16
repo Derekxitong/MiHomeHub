@@ -767,7 +767,7 @@
                             </StackPanel>
                             </Panel>
                         </Grid>
-                        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*" Margin="0,6,0,0">
+                        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*" Margin="0,6,0,0">
                             <Button Classes="TrendValueBtn"
                                     Command="{Binding OpenScaleDetailCommand}"
                                     ToolTip.Tip="查看这次称重的身体成分">
@@ -776,16 +776,7 @@
                                            Foreground="{DynamicResource TrendScaleBrush}" />
                             </Button>
                             <TextBlock Grid.Column="1" Classes="TrendUnit" Text="kg" />
-                            <!-- 带身体成分的那次常显这枚小标：成分不是天天都有，标出来才知道哪次能看详情。
-                                 从标题行挪到读数行，标题行只留「体重 / 较上次」，给悬停时浮出的下拉让出位置 -->
-                            <Button Grid.Column="2" Classes="TrendChipBtn" IsVisible="{Binding HasScaleComposition}"
-                                    Margin="8,0,0,0" VerticalAlignment="Center"
-                                    Command="{Binding OpenScaleDetailCommand}"
-                                    ToolTip.Tip="这次称重测到了身体成分，点开看全部指标">
-                                <TextBlock Text="{Binding ScaleCompositionChip}" FontSize="10"
-                                           Foreground="{DynamicResource TrendScaleBrush}" />
-                            </Button>
-                            <StackPanel Grid.Column="3" Orientation="Horizontal"
+                            <StackPanel Grid.Column="2" Orientation="Horizontal"
                                         HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                         Spacing="10" Margin="0,0,0,4">
                                 <StackPanel Spacing="2" VerticalAlignment="Bottom">
