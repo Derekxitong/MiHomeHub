@@ -125,7 +125,7 @@
                             <TextBlock Text="{Binding Desc}" Classes="Hint Sub"
                                        Margin="0,2,0,0" TextWrapping="Wrap" />
                             <!-- 没有对应设备时只留一句：首页和桌面都铺示例数据，说清楚这张卡现在看到的是什么 -->
-                            <TextBlock Text="暂无设备 · 显示示例数据"
+                            <TextBlock Text="暂无设备 · 不显示"
                                        IsVisible="{Binding IsMissingDevice}"
                                        Margin="0,4,0,0" FontSize="11"
                                        Foreground="{DynamicResource AmberTextBrush}" Opacity="0.72"

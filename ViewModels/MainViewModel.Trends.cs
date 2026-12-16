@@ -327,6 +327,10 @@ public partial class MainViewModel
     {
         // 双击标题行的整段演示是「把所有卡的样子摆出来看」，不掺用户自己的显隐
         if (IsTrendPreview) return true;
+        // 没有对应设备的卡直接隐藏：以前会用示例数据铺满并标「预览」，
+        // 看上去和真实读数没区别（用户看到 0.244 m³ 的用气会以为是自己家的用量）。
+        // 整段演示模式（IsTrendPreview）不受影响，那里本来就是要摆出所有卡的样子。
+        if (!CardHasDevice(key)) return false;
         return AppSettingsStore.GetTrendCardShown(key) ?? true;
     }
 
