@@ -83,6 +83,10 @@ public class TrendChart : Control, ICustomHitTest
     public static readonly StyledProperty<IReadOnlyList<double>?> SecondValuesProperty =
         AvaloniaProperty.Register<TrendChart, IReadOnlyList<double>?>(nameof(SecondValues));
 
+    /// <summary>散点模式（IsDots）下也把相邻点连成线；默认 false 只有点。</summary>
+    public static readonly StyledProperty<bool> DotsLineProperty =
+        AvaloniaProperty.Register<TrendChart, bool>(nameof(DotsLine));
+
     /// <summary>第二条曲线的颜色；为空不画。</summary>
     public static readonly StyledProperty<IBrush?> SecondStrokeProperty =
         AvaloniaProperty.Register<TrendChart, IBrush?>(nameof(SecondStroke));
@@ -182,7 +186,8 @@ public class TrendChart : Control, ICustomHitTest
             IsBarsProperty, HighlightIndexProperty, ShowEndDotProperty, ThicknessProperty,
             UnitTextProperty, TimeStepMinutesProperty, XLabelsProperty, TipBackgroundProperty, TipForegroundProperty,
             IsDailyBarsProperty, IsDotsProperty, ShowBandProperty, ShowMeanLineProperty, BaselineProperty,
-            LowsProperty, HighsProperty, MarkedIndicesProperty, SecondValuesProperty, SecondStrokeProperty);
+            LowsProperty, HighsProperty, MarkedIndicesProperty, SecondValuesProperty, SecondStrokeProperty,
+            DotsLineProperty);
     }
 
     /// <summary>序列换新时开一段过渡；卡片里后长出来的图也淡入，不整块突然亮起。</summary>
@@ -236,6 +241,12 @@ public class TrendChart : Control, ICustomHitTest
     {
         get => GetValue(StrokeProperty);
         set => SetValue(StrokeProperty, value);
+    }
+
+    public bool DotsLine
+    {
+        get => GetValue(DotsLineProperty);
+        set => SetValue(DotsLineProperty, value);
     }
 
     public IReadOnlyList<double>? SecondValues
@@ -382,8 +393,8 @@ public class TrendChart : Control, ICustomHitTest
         // 第二条曲线：不参与 band/mean/hover，只叠一条线（各自 Range() 归一化）
         if (SecondValues is { Count: > 1 } second && SecondStroke is { } secondStroke)
         {
-            if (IsDots) DrawDots(context, second, secondStroke, width, height);
-            else if (!IsBars) DrawCurve(context, second, secondStroke, width, height);
+            if (IsDots) DrawDots(context, second, secondStroke, width, height, primary: false);
+            else if (!IsBars) DrawCurve(context, second, secondStroke, width, height, useFill: false);
         }
 
         if (_hoverIndex >= 0) DrawHover(context, values, stroke, width, height);
@@ -632,7 +643,7 @@ public class TrendChart : Control, ICustomHitTest
     }
 
     private void DrawCurve(DrawingContext context, IReadOnlyList<double> values, IBrush stroke,
-        double width, double height)
+        double width, double height, bool useFill = true)
     {
         var (min, max) = Range(values);
         if (double.IsNaN(min)) return;
@@ -676,7 +687,7 @@ public class TrendChart : Control, ICustomHitTest
         var shape = new List<Point>(values.Count);
         foreach (var r in runs) shape.AddRange(IsDailyBars ? r : Soften(r, stepPx));
 
-        if (Fill is { } fill)
+        if (useFill && Fill is { } fill)
         {
             var area = new StreamGeometry();
             using (var ctx = area.Open())
@@ -803,7 +814,7 @@ public class TrendChart : Control, ICustomHitTest
     /// 但绝不把点连成线——没称重的日子没有数据，连起来就是一段编出来的变化。
     /// </summary>
     private void DrawDots(DrawingContext context, IReadOnlyList<double> values, IBrush stroke,
-        double width, double height)
+        double width, double height, bool primary = true)
     {
         var (rawMin, rawMax) = Range(values);
         if (double.IsNaN(rawMin)) return;
@@ -826,7 +837,7 @@ public class TrendChart : Control, ICustomHitTest
         var color = TryColor(stroke);
 
         // 区间带：这一串读数落在的范围，只铺一层底色，不跟点抢眼
-        if (ShowBand && color is { } bandColor && rawMax - rawMin > 1e-9)
+        if (primary && ShowBand && color is { } bandColor && rawMax - rawMin > 1e-9)
         {
             var top = Y(rawMax);
             var bottom = Y(rawMin);
@@ -838,7 +849,7 @@ public class TrendChart : Control, ICustomHitTest
         }
 
         // 均值虚线：这段时间的平均水平，压得比点更淡
-        if (ShowMeanLine && color is { } meanColor)
+        if (primary && ShowMeanLine && color is { } meanColor)
         {
             var mean = Mean(values);
             if (!double.IsNaN(mean))
@@ -850,6 +861,32 @@ public class TrendChart : Control, ICustomHitTest
             }
         }
 
+        // 散点模式下也能看走势：DotsLine=True 时把相邻点连起来，遇 NaN 断开
+        if (DotsLine && color is { } lineColor)
+        {
+            var geo = new StreamGeometry();
+            using (var gctx = geo.Open())
+            {
+                var opened = false;
+                for (var i = 0; i < values.Count; i++)
+                {
+                    var v = values[i];
+                    if (double.IsNaN(v))
+                    {
+                        if (opened) { gctx.EndFigure(false); opened = false; }
+                        continue;
+                    }
+                    var pt = new Point(X(i), Y(v));
+                    if (!opened) { gctx.BeginFigure(pt, false); opened = true; }
+                    else gctx.LineTo(pt);
+                }
+                if (opened) gctx.EndFigure(false);
+            }
+            var linePen = new Pen(new SolidColorBrush(Color.FromArgb(200, lineColor.R, lineColor.G, lineColor.B)),
+                1.6, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+            context.DrawGeometry(null, linePen, geo);
+        }
+
         for (var i = 0; i < values.Count; i++)
         {
             var v = values[i];
@@ -857,8 +894,8 @@ public class TrendChart : Control, ICustomHitTest
             var p = new Point(X(i), Y(v));
 
             // 这一格里从最低到最高的那段竖线：一格压了多次称重时，波动不该被均值吃掉
-            var low = At(Lows, i);
-            var high = At(Highs, i);
+            var low = primary ? At(Lows, i) : double.NaN;
+            var high = primary ? At(Highs, i) : double.NaN;
             if (color is { } whisker && !double.IsNaN(low) && !double.IsNaN(high) && high - low > 1e-9)
             {
                 var pen = new Pen(new SolidColorBrush(Color.FromArgb(64, whisker.R, whisker.G, whisker.B)),
