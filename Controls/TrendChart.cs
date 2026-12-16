@@ -1076,6 +1076,23 @@ public class TrendChart : Control, ICustomHitTest
             }
         }
 
+        // 第二序列（体脂率）的落点：与 DrawDots 同一套值域（Range + Pad，不做 Widen）
+        var secondV = double.NaN;
+        var secondY = double.NaN;
+        if (SecondValues is { Count: > 0 } sec && idx < sec.Count && SecondStroke is { } secStroke)
+        {
+            secondV = sec[idx];
+            if (!double.IsNaN(secondV))
+            {
+                var (smin, smax) = Range(sec);
+                if (!double.IsNaN(smin))
+                {
+                    Pad(ref smin, ref smax);
+                    secondY = PadT + plotH * (1 - (secondV - smin) / (smax - smin));
+                }
+            }
+        }
+
         var guide = GridBrush ?? stroke;
         var pen = new Pen(guide, 1, dashStyle: new DashStyle(new double[] { 3, 3 }, 0));
         context.DrawLine(pen, new Point(x, PadT), new Point(x, PadT + plotH));
@@ -1088,11 +1105,22 @@ public class TrendChart : Control, ICustomHitTest
             context.DrawEllipse(stroke, null, new Point(x, y), 2.6, 2.6);
         }
 
+        if (!double.IsNaN(secondY) && SecondStroke is { } dotStroke)
+        {
+            if (TryColor(dotStroke) is { } sc)
+                context.DrawEllipse(new SolidColorBrush(Color.FromArgb(45, sc.R, sc.G, sc.B)),
+                    null, new Point(x, secondY), 5.5, 5.5);
+            context.DrawEllipse(dotStroke, null, new Point(x, secondY), 2.6, 2.6);
+        }
+
         var text = IsBars
             ? $"{TimeLabel(idx, values.Count)}  {ValueLabel(shown)}"
             : double.IsNaN(v)
                 ? $"{TimeLabel(idx, values.Count)}  无采样"
                 : $"{TimeLabel(idx, values.Count)}  {ValueLabel(v)}";
+        // 体脂率没有 kg 单位，单独按百分比格式化后追加（只有这一格有成分读数才加）
+        if (!double.IsNaN(secondV))
+            text += $"  ·  体脂 {secondV:0.#}%";
         var ft = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             new Typeface(FontFamily.Default), 10.5, TipForeground ?? Brushes.White);
 
