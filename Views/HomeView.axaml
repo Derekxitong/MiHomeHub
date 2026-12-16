@@ -788,7 +788,7 @@
                             <TextBlock Grid.Column="3" Classes="TrendNote TrendHoverNote"
                                        Text="{Binding ScaleTrendMeta}"
                                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                       Margin="0,0,8,3" IsVisible="{Binding ShowScaleChart}" />
+                                       Margin="18,0,10,3" IsVisible="{Binding ShowScaleChart}" />
                             <Button Grid.Column="5" Classes="TrendDetailBtn" Content="详情"
                                     IsVisible="{Binding HasScaleData}"
                                     Command="{Binding OpenScaleDetailCommand}"
