@@ -18,5 +18,9 @@
         <entry name="columns" type="Int">
             <default>0</default>
         </entry>
+        <!-- 灯光面板单独选择控制哪一盏灯，不再复用设备网格的勾选列表 -->
+        <entry name="lightDid" type="String">
+            <default></default>
+        </entry>
     </group>
 </kcfg>

@@ -67,6 +67,8 @@ showreel/
 
 # Early static design prototype (kept locally, not published)
 ui/
+# 例外：plasmoid 的 contents/ui 是必需的源码，上面的 ui/ 规则会误伤它
+!plasmoid/**/ui/
 
 # Local scratch screenshots (kept locally, not published)
 hero-preview.png
