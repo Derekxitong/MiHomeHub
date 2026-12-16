@@ -776,19 +776,13 @@
                                            Foreground="{DynamicResource TrendScaleBrush}" />
                             </Button>
                             <TextBlock Grid.Column="1" Classes="TrendUnit" Text="kg" />
-                            <!-- 体脂率和体重并排常显：琥珀色对应图里那条体脂率线 -->
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2"
-                                        VerticalAlignment="Bottom" Margin="12,0,0,5"
+                            <!-- 体脂率数值和体重并排、同字号（TrendValue 26px），琥珀色区分；不加文字标签 -->
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="0"
+                                        VerticalAlignment="Bottom" Margin="10,0,0,0"
                                         IsVisible="{Binding HasScaleBodyFat}">
-                                <TextBlock Text="体脂" FontSize="10"
-                                           Foreground="{DynamicResource Text3Brush}"
-                                           VerticalAlignment="Bottom" Margin="0,0,2,1" />
-                                <TextBlock Text="{Binding ScaleBodyFatValue}" FontSize="14"
-                                           FontWeight="SemiBold" VerticalAlignment="Bottom"
+                                <TextBlock Classes="TrendValue" Text="{Binding ScaleBodyFatValue}"
                                            Foreground="{DynamicResource AmberBrush}" />
-                                <TextBlock Text="%" FontSize="10"
-                                           Foreground="{DynamicResource Text3Brush}"
-                                           VerticalAlignment="Bottom" Margin="0,0,0,1" />
+                                <TextBlock Classes="TrendUnit" Text="%" />
                             </StackPanel>
                             <!-- 一列宽放不下 BMI + 近30天范围了（体脂率并排显示后），挪进详情页/提示 -->
                             <Button Grid.Column="5" Classes="TrendDetailBtn" Content="查看详情"
