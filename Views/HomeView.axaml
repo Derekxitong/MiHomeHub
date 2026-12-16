@@ -723,15 +723,20 @@
             <Border Classes="TrendCard">
                 <Panel>
                     <Grid RowDefinitions="Auto,Auto,*">
-                        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                        <!-- 头部分两层叠放：标签层（左对齐）+ 下拉层（右对齐）。
+                             以前把两个 OptionPicker 各占一列（72+110=182px 常驻占位，虽然 opacity=0 时不显示），
+                             卡片槽宽 300 时标签区被挤掉 → 「体重 / +0.7kg / 成分34项」叠在一起。
+                             改成和空气小卡一样的做法：下拉只是悬停时淡入的覆盖层，不参与占位。 -->
+                        <Grid ColumnDefinitions="Auto,*">
                             <Viewbox Width="13" Height="13" VerticalAlignment="Center">
                                 <Panel Width="24" Height="24">
                                     <Path Classes="StatIc" Stroke="{DynamicResource TrendScaleBrush}"
                                           Data="{StaticResource GeoScale}" />
                                 </Panel>
                             </Viewbox>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
-                                        Margin="6,0,0,0" VerticalAlignment="Center">
+                            <Panel Grid.Column="1" Margin="6,0,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="6"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center">
                                 <TextBlock Classes="TrendLab" Text="体重" />
                                 <Border Classes="TrendChip" IsVisible="{Binding HasScaleDelta}">
                                     <TextBlock Text="{Binding ScaleTrendDelta}" FontSize="10"
@@ -751,18 +756,23 @@
                                                Foreground="{DynamicResource AmberTextBrush}" />
                                 </Button>
                             </StackPanel>
-                            <ctl:OptionPicker Grid.Column="2" Classes="TrendPick" Compact="True" Pill="True" ShowMeta="False"
-                                              MaxWidth="72" Margin="0,0,4,0" VerticalAlignment="Center"
-                                              IsVisible="{Binding CanPickScaleRange}"
-                                              Options="{Binding ScaleRangeOptions}"
-                                              SelectedValue="{Binding SelectedScaleRange, Mode=TwoWay}"
-                                              ToolTip.Tip="看近 30 天 / 90 天 / 半年 / 1 年的体重曲线" />
-                            <ctl:OptionPicker Grid.Column="3" Classes="TrendPick" Compact="True" Pill="True" ShowMeta="True"
-                                              MaxWidth="110" VerticalAlignment="Center"
-                                              IsVisible="{Binding CanPickScaleMember}"
-                                              Options="{Binding ScaleSources}"
-                                              SelectedValue="{Binding SelectedScaleMember, Mode=TwoWay}"
-                                              ToolTip.Tip="选择看哪位成员的记录" />
+                            <!-- 覆盖层：悬停时淡入（TrendPick 样式已经有 hover 淡入规则），平时不占位 -->
+                            <StackPanel Orientation="Horizontal" Spacing="4"
+                                        HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <ctl:OptionPicker Classes="TrendPick" Compact="True" Pill="True" ShowMeta="False"
+                                                  MaxWidth="72" VerticalAlignment="Center"
+                                                  IsVisible="{Binding CanPickScaleRange}"
+                                                  Options="{Binding ScaleRangeOptions}"
+                                                  SelectedValue="{Binding SelectedScaleRange, Mode=TwoWay}"
+                                                  ToolTip.Tip="看近 30 天 / 90 天 / 半年 / 1 年的体重曲线" />
+                                <ctl:OptionPicker Classes="TrendPick" Compact="True" Pill="True" ShowMeta="False"
+                                                  MaxWidth="96" VerticalAlignment="Center"
+                                                  IsVisible="{Binding CanPickScaleMember}"
+                                                  Options="{Binding ScaleSources}"
+                                                  SelectedValue="{Binding SelectedScaleMember, Mode=TwoWay}"
+                                                  ToolTip.Tip="选择看哪位成员的记录" />
+                            </StackPanel>
+                            </Panel>
                         </Grid>
                         <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*" Margin="0,6,0,0">
                             <Button Classes="TrendValueBtn"
