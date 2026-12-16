@@ -239,6 +239,34 @@ public partial class WeatherCardControl : UserControl
     {
         ApplyMetricsFlow(_density == 1);
 
+        // 紧凑看板卡（首页 1 列宽 ≈ 300px、高 ≈ 150）：八项全展开要 80px，卡片装不下，
+        // 第二排「日出/日落/降水/云量」会被圆角裁掉。只保留前四枚最常用的
+        // （体感 / 湿度 / 风 / 紫外线），其余留给桌面数据卡的完整版。
+        if (MetricsGrid is not null)
+        {
+            var limit = Compact ? 4 : MetricsGrid.Children.Count;
+            for (var i = 0; i < MetricsGrid.Children.Count; i++)
+                if (MetricsGrid.Children[i] is Avalonia.Controls.Control cell)
+                    cell.IsVisible = i < limit;
+
+            // 项目数变了，紧凑版悬停展开的目标高度要重新量一遍（4 项两列两行 ≈ 36px，不是八项的 46）
+            if (Compact && MetricsGrid.IsVisible)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (MetricsGrid is null || !Compact || !MetricsGrid.IsVisible) return;
+                    var width = MetricsGrid.Bounds.Width > 1 ? MetricsGrid.Bounds.Width : double.PositiveInfinity;
+                    var h = MetricsGrid.Height;
+                    MetricsGrid.Height = double.NaN;
+                    MetricsGrid.Measure(new Size(width, double.PositiveInfinity));
+                    if (MetricsGrid.DesiredSize.Height > 1)
+                        _metricsHeight = Math.Ceiling(MetricsGrid.DesiredSize.Height);
+                    MetricsGrid.Height = h;
+                    ApplyMetricsState(_hover);
+                });
+            }
+        }
+
         // 八项指标：放不下四列、又不够宽高排两列时整块收起，曲线顺势吃掉这块高度。
         if (MetricsGrid is not null)
         {
