@@ -18,6 +18,8 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- 允许在更高的主版本运行时上跑（Arch 的 dotnet 包会一路升级，全局只有 11.x 时也要能起） -->
+    <RollForward>Major</RollForward>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseAvalonia>true</UseAvalonia>
