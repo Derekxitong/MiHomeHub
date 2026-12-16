@@ -32,6 +32,18 @@
         <Style Selector="Border.TrendCard ctl|OptionPicker.TrendPick TextBlock.Cur">
             <Setter Property="Foreground" Value="{DynamicResource Text3Brush}" />
         </Style>
+        <!-- 体重卡：悬停时标题标签淡出，两个下拉（范围 / 成员）浮到同一位置，避免叠字 -->
+        <Style Selector="Border.TrendCard StackPanel.TrendHeadLabels">
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border.TrendCard:pointerover StackPanel.TrendHeadLabels, Border.TrendCard.pick-open StackPanel.TrendHeadLabels">
+            <Setter Property="Opacity" Value="0" />
+        </Style>
+
         <!-- 空气小卡的来源下拉同款：平时藏起来，悬停才淡入；它盖在右上角的档位胶囊上，
              两者叠在同一个位置交叉淡入淡出，浮出/退场都不带着读数行重排 -->
         <Style Selector="Border.AirCard ctl|OptionPicker.TrendPick">
@@ -735,7 +747,7 @@
                                 </Panel>
                             </Viewbox>
                             <Panel Grid.Column="1" Margin="6,0,0,0">
-                            <StackPanel Orientation="Horizontal" Spacing="6"
+                            <StackPanel Classes="TrendHeadLabels" Orientation="Horizontal" Spacing="6"
                                         HorizontalAlignment="Left" VerticalAlignment="Center">
                                 <TextBlock Classes="TrendLab" Text="体重" />
                                 <Border Classes="TrendChip" IsVisible="{Binding HasScaleDelta}">
@@ -749,23 +761,6 @@
                                     <TextBlock Text="{Binding ScaleCompositionChip}" FontSize="10"
                                                Foreground="{DynamicResource TrendScaleBrush}" />
                                 </Button>
-                                <!-- 图例：宽卡上有两条线（体重绿、体脂率琥珀），标出来才分得清 -->
-                                <StackPanel Orientation="Horizontal" Spacing="8"
-                                            VerticalAlignment="Center"
-                                            IsVisible="{Binding HasScaleBodyFat}">
-                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource TrendScaleBrush}"
-                                                 VerticalAlignment="Center" />
-                                        <TextBlock Text="体重" FontSize="10"
-                                                   Foreground="{DynamicResource Text3Brush}" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource AmberBrush}"
-                                                 VerticalAlignment="Center" />
-                                        <TextBlock Text="体脂率" FontSize="10"
-                                                   Foreground="{DynamicResource Text3Brush}" />
-                                    </StackPanel>
-                                </StackPanel>
                                 <Button Classes="TrendPreviewTag" IsVisible="{Binding IsScalePreview}"
                                         Command="{Binding OpenTrendPreviewNoticeCommand}" CommandParameter="scale"
                                         ToolTip.Tip="预览数据 · 接入设备后自动显示真实读数，点击查看说明">
@@ -1317,7 +1312,6 @@
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ScaleCardTemplate}"
                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                                 ctl:CardEnter.Enabled="True" ctl:TrendCardPanel.CardKey="scale"
-                                ctl:TrendBoardPanel.WideCard="True"
                                 IsVisible="{Binding ScaleCardShown}" />
                 <!-- 天气：一周预报 + 逐时曲线，与桌面天气卡共用同一份在线预报 -->
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource WeatherCardTemplate}"
