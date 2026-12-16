@@ -83,6 +83,14 @@ public class TrendChart : Control, ICustomHitTest
     public static readonly StyledProperty<IReadOnlyList<double>?> SecondValuesProperty =
         AvaloniaProperty.Register<TrendChart, IReadOnlyList<double>?>(nameof(SecondValues));
 
+    /// <summary>第二序列独占下半区、主序列用上半区：两条线各自归一化但不会交织</summary>
+    public static readonly StyledProperty<bool> SplitSecondRegionProperty =
+        AvaloniaProperty.Register<TrendChart, bool>(nameof(SplitSecondRegion));
+
+    /// <summary>第二序列的常显标注（如「体脂 18.2%」），画在下半区右上角</summary>
+    public static readonly StyledProperty<string?> SecondLabelProperty =
+        AvaloniaProperty.Register<TrendChart, string?>(nameof(SecondLabel));
+
     /// <summary>散点模式（IsDots）下也把相邻点连成线；默认 false 只有点。</summary>
     public static readonly StyledProperty<bool> DotsLineProperty =
         AvaloniaProperty.Register<TrendChart, bool>(nameof(DotsLine));
@@ -187,7 +195,7 @@ public class TrendChart : Control, ICustomHitTest
             UnitTextProperty, TimeStepMinutesProperty, XLabelsProperty, TipBackgroundProperty, TipForegroundProperty,
             IsDailyBarsProperty, IsDotsProperty, ShowBandProperty, ShowMeanLineProperty, BaselineProperty,
             LowsProperty, HighsProperty, MarkedIndicesProperty, SecondValuesProperty, SecondStrokeProperty,
-            DotsLineProperty);
+            DotsLineProperty, SplitSecondRegionProperty, SecondLabelProperty);
     }
 
     /// <summary>序列换新时开一段过渡；卡片里后长出来的图也淡入，不整块突然亮起。</summary>
@@ -247,6 +255,18 @@ public class TrendChart : Control, ICustomHitTest
     {
         get => GetValue(DotsLineProperty);
         set => SetValue(DotsLineProperty, value);
+    }
+
+    public bool SplitSecondRegion
+    {
+        get => GetValue(SplitSecondRegionProperty);
+        set => SetValue(SplitSecondRegionProperty, value);
+    }
+
+    public string? SecondLabel
+    {
+        get => GetValue(SecondLabelProperty);
+        set => SetValue(SecondLabelProperty, value);
     }
 
     public IReadOnlyList<double>? SecondValues
@@ -386,15 +406,28 @@ public class TrendChart : Control, ICustomHitTest
         DrawGrid(context, width, height, IsBars ? 1 : 2);
         DrawBaseline(context, values, stroke, width, height);
 
-        if (IsDots) DrawDots(context, values, stroke, width, height);
+        if (IsDots) DrawDots(context, values, stroke, width, height, primary: true,
+            0, SplitSecondRegion ? 0.46 : 1);
         else if (IsBars) DrawBars(context, values, stroke, width, height);
         else DrawCurve(context, values, stroke, width, height);
 
         // 第二条曲线：不参与 band/mean/hover，只叠一条线（各自 Range() 归一化）
+        // SplitSecondRegion 时主序列压到上半区、第二序列用下半区，两条线不会绞在一起
         if (SecondValues is { Count: > 1 } second && SecondStroke is { } secondStroke)
         {
-            if (IsDots) DrawDots(context, second, secondStroke, width, height, primary: false);
+            if (IsDots) DrawDots(context, second, secondStroke, width, height, primary: false, 0.56, 1);
             else if (!IsBars) DrawCurve(context, second, secondStroke, width, height, useFill: false);
+        }
+
+        // 第二序列常显标注（说明这条线是什么、当前值多少）
+        if (!string.IsNullOrEmpty(SecondLabel) && SecondStroke is { } labelBrush)
+        {
+            var labelFt = new FormattedText(SecondLabel, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                new Typeface(FontFamily.Default), 10, labelBrush);
+            var labelPlotH = height - PadT - PadB;
+            // 放两条带之间的空档（0.46~0.56），别压在体脂曲线右侧的波峰上
+            var labelY = PadT + labelPlotH * (SplitSecondRegion ? 0.47 : 0.02);
+            context.DrawText(labelFt, new Point(width - PadR - labelFt.Width, labelY));
         }
 
         if (_hoverIndex >= 0) DrawHover(context, values, stroke, width, height);
@@ -814,7 +847,7 @@ public class TrendChart : Control, ICustomHitTest
     /// 但绝不把点连成线——没称重的日子没有数据，连起来就是一段编出来的变化。
     /// </summary>
     private void DrawDots(DrawingContext context, IReadOnlyList<double> values, IBrush stroke,
-        double width, double height, bool primary = true)
+        double width, double height, bool primary = true, double regionTop = 0, double regionBottom = 1)
     {
         var (rawMin, rawMax) = Range(values);
         if (double.IsNaN(rawMin)) return;
@@ -836,7 +869,7 @@ public class TrendChart : Control, ICustomHitTest
         if (plotW <= 0 || plotH <= 0) return;
 
         double X(int i) => PadL + plotW * i / (values.Count - 1);
-        double Y(double v) => PadT + plotH * (1 - (v - min) / (max - min));
+        double Y(double v) => PadT + plotH * (regionTop + (regionBottom - regionTop) * (1 - (v - min) / (max - min)));
 
         var color = TryColor(stroke);
 
@@ -1072,7 +1105,9 @@ public class TrendChart : Control, ICustomHitTest
                     max = Widen(max, Highs, lower: false);
                 }
                 Pad(ref min, ref max);
-                if (!double.IsNaN(v)) y = PadT + plotH * (1 - (v - min) / (max - min));
+                var mainBottom = SplitSecondRegion ? 0.46 : 1.0;
+                if (!double.IsNaN(v))
+                    y = PadT + plotH * (mainBottom * (1 - (v - min) / (max - min)));
             }
         }
 
@@ -1088,7 +1123,8 @@ public class TrendChart : Control, ICustomHitTest
                 if (!double.IsNaN(smin))
                 {
                     Pad(ref smin, ref smax);
-                    secondY = PadT + plotH * (1 - (secondV - smin) / (smax - smin));
+                    var secTop = SplitSecondRegion ? 0.56 : 0.0;
+                    secondY = PadT + plotH * (secTop + (1 - secTop) * (1 - (secondV - smin) / (smax - smin)));
                 }
             }
         }

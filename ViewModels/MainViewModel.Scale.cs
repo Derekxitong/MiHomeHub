@@ -53,6 +53,9 @@ public partial class MainViewModel
 
     /// <summary>有没有至少一个体脂率采样（决定要不要显示第二条线和图例）。</summary>
     [ObservableProperty] private bool _hasScaleBodyFat;
+
+    /// <summary>图表里第二序列的常显标注，如「体脂 18.2%」。</summary>
+    [ObservableProperty] private string _scaleBodyFatLabel = "";
     [ObservableProperty] private IReadOnlyList<string> _scaleTrendLabels = Array.Empty<string>();
 
     /// <summary>点阵每一格的下沿 / 上沿：一格横轴压了多次称重时，画出这一段的波动范围。</summary>
@@ -236,6 +239,7 @@ public partial class MainViewModel
                 ScaleTrendSeries = Array.Empty<double>();
                 ScaleBodyFatSeries = Array.Empty<double>();
                 HasScaleBodyFat = false;
+                ScaleBodyFatLabel = "";
                 ScaleTrendLabels = Array.Empty<string>();
                 ScaleTrendLows = Array.Empty<double>();
                 ScaleTrendHighs = Array.Empty<double>();
@@ -251,6 +255,7 @@ public partial class MainViewModel
 
             var latest = records[^1];
             ScaleTrendValue = $"{latest.WeightKg:0.0}";
+            ScaleBodyFatLabel = latest.HasComposition ? $"体脂 {latest.BodyFatPercent:0.0}%" : "";
             ScaleTrendNote = TimeText(latest.Time);
             ScaleTrendMeta = latest.HasComposition
                 ? $"体脂 {latest.BodyFatPercent:0.0}% · BMI {latest.Bmi:0.0}"

@@ -794,6 +794,8 @@
                         <Panel Grid.Row="2" MinHeight="48" Margin="0,8,0,0">
                             <ctl:TrendChart Values="{Binding ScaleTrendSeries}"
                                             DotsLine="True"
+                                            SplitSecondRegion="True"
+                                            SecondLabel="{Binding ScaleBodyFatLabel}"
                                             SecondValues="{Binding ScaleBodyFatSeries}"
                                             SecondStroke="{DynamicResource AmberBrush}"
                                             Lows="{Binding ScaleTrendLows}"
