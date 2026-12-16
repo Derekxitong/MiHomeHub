@@ -820,8 +820,12 @@ public class TrendChart : Control, ICustomHitTest
         if (double.IsNaN(rawMin)) return;
 
         // 每格的上下沿也要进值域：周内极值比均值高一点，值域不带上就会被切出画布
-        rawMin = Widen(rawMin, Lows, lower: true);
-        rawMax = Widen(rawMax, Highs, lower: false);
+        // （只有主序列有 Lows/Highs；第二序列拿主序列的极值扩值域会被压扁到画布边上）
+        if (primary)
+        {
+            rawMin = Widen(rawMin, Lows, lower: true);
+            rawMax = Widen(rawMax, Highs, lower: false);
+        }
 
         var min = rawMin;
         var max = rawMax;
@@ -861,30 +865,32 @@ public class TrendChart : Control, ICustomHitTest
             }
         }
 
-        // 散点模式下也能看走势：DotsLine=True 时把相邻点连起来，遇 NaN 断开
+        // 散点模式下也能看走势：DotsLine=True 时把相邻点连起来。
+        // NaN 是「这一格没测」，不是断线理由：体脂只在称重那天有值，按天分桶后大部分格子是 NaN，
+        // 断开会变成一串孤点；直接跳过 NaN 把前后两个有效点连起来，才是一条看得出的曲线。
         if (DotsLine && color is { } lineColor)
         {
-            var geo = new StreamGeometry();
-            using (var gctx = geo.Open())
+            var pts = new List<Point>();
+            for (var i = 0; i < values.Count; i++)
             {
-                var opened = false;
-                for (var i = 0; i < values.Count; i++)
-                {
-                    var v = values[i];
-                    if (double.IsNaN(v))
-                    {
-                        if (opened) { gctx.EndFigure(false); opened = false; }
-                        continue;
-                    }
-                    var pt = new Point(X(i), Y(v));
-                    if (!opened) { gctx.BeginFigure(pt, false); opened = true; }
-                    else gctx.LineTo(pt);
-                }
-                if (opened) gctx.EndFigure(false);
+                var v = values[i];
+                if (double.IsNaN(v)) continue;
+                pts.Add(new Point(X(i), Y(v)));
             }
-            var linePen = new Pen(new SolidColorBrush(Color.FromArgb(200, lineColor.R, lineColor.G, lineColor.B)),
-                1.6, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
-            context.DrawGeometry(null, linePen, geo);
+            if (pts.Count >= 2)
+            {
+                var geo = new StreamGeometry();
+                using (var gctx = geo.Open())
+                {
+                    gctx.BeginFigure(pts[0], false);
+                    // 和主曲线一样走贝塞尔，别用直线段硬连（跨缺测的那一段会显得很突兀）
+                    AppendSmooth(gctx, pts);
+                    gctx.EndFigure(false);
+                }
+                var linePen = new Pen(new SolidColorBrush(Color.FromArgb(200, lineColor.R, lineColor.G, lineColor.B)),
+                    1.6, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                context.DrawGeometry(null, linePen, geo);
+            }
         }
 
         for (var i = 0; i < values.Count; i++)
